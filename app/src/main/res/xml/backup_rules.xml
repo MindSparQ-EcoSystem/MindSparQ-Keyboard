@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="mindsparq_secure_creds.xml" />
+    <exclude domain="database" path="mindsparq_keyboard.db" />
+    <exclude domain="database" path="mindsparq_keyboard.db-wal" />
+    <exclude domain="database" path="mindsparq_keyboard.db-shm" />
+</full-backup-content>

@@ -1,0 +1,1509 @@
+### Google AI Studio implementation strategy
+
+अब यो project को implementation target स्पष्ट छ: Google AI Studio Build Mode बाट Native Android application निर्माण गर्ने, र त्यसको वास्तविक system-wide keyboard engine पनि implement गर्ने।
+
+मैले तपाईंको नयाँ requirements अनुसार architecture मा केही महत्त्वपूर्ण परिवर्तन गरेको छु।
+
+### 1\. कुन Development Architecture प्रयोग गर्ने?
+
+Final recommendation
+
+Google AI Studio + Kotlin + Jetpack Compose + Native Android IME + Modular Architecture
+
+Google AI Studio को हालको Build Mode ले native Android app का लागि Kotlin र Jetpack Compose project generate गर्न, preview गर्न र physical Android device मा test गर्न सहयोग गर्छ। त्यसैले यो तपाईंको Android-first workflow का लागि उपयुक्त छ। Google AI +1
+
+तर एउटा कुरा स्पष्ट छ: AI Studio ले application generate गर्न सहयोग गर्छ; Android को actual system-wide keyboard भने `InputMethodService` implement गरेर बनाउनुपर्छ। केवल Compose मा keyboard को UI देखाएर पुग्दैन।
+
+Final technology decisions
+
+| Layer           | Decision                          |
+| --------------- | --------------------------------- |
+| Development     | Google AI Studio                  |
+| Main language   | Kotlin                            |
+| UI              | Jetpack Compose                   |
+| System keyboard | InputMethodService                |
+| Architecture    | Modular Clean Architecture        |
+| Local database  | Room / SQLite                     |
+| Secure storage  | Android Keystore                  |
+| AI              | Gemini + OpenRouter               |
+| Voice           | Online + Offline hybrid           |
+| Nepali input    | Unicode + Romanized phonetic      |
+| Font library    | Open-source fonts                 |
+| Desktop future  | IBus / Fcitx5                     |
+| iOS future      | Swift + Custom Keyboard Extension |
+
+### किन सबै device मा एउटै APK चल्दैन?
+
+हामीले एउटै product ecosystem बनाउने हो, तर प्रत्येक operating system का लागि native input engine चाहिन्छ।
+
+| Platform        | Future implementation      |
+| --------------- | -------------------------- |
+| Android phones  | Native Android IME         |
+| Android tablets | Adaptive Android IME       |
+| iPhone          | Swift Keyboard Extension   |
+| iPad            | Swift Keyboard Extension   |
+| Linux           | IBus / Fcitx5 input method |
+| Windows         | Text Services Framework    |
+| macOS           | InputMethodKit             |
+
+Linux मा Fcitx5 ले X11 र Wayland समर्थन गर्छ। GNOME मा IBus integration पनि महत्त्वपूर्ण हुन्छ। GitHub +1
+
+त्यसैले हाम्रो product architecture यस्तो हुनेछ:
+
+* Shared product specification.
+
+* Shared language dictionaries and Unicode resources.
+
+* Shared AI API contracts.
+
+* Shared design system.
+
+* Separate native platform input engines.
+
+Android first, cross-platform later.
+
+### 2\. नेपाली Unicode र Language Engine
+
+यो हाम्रो project को विशेष प्राथमिकता हुनेछ। नेपालीलाई केवल अर्को language option को रूपमा होइन, core language ecosystem का रूपमा develop गर्नुपर्छ।
+
+### Nepali Language Intelligence
+
+Core requirement
+
+Nepali typing modes
+
+1\. Romanized Nepali
+
+Input: `namaste tapailai kasto chha`
+
+Output: नमस्ते तपाईंलाई कस्तो छ
+
+2\. Direct Devanagari Unicode
+
+Direct नेपाली character keyboard layout
+
+Output: नेपाली Unicode text
+
+3\. Traditional Layout
+
+Traditional Nepali key mapping and layouts
+
+Output: नेपालीमा प्रत्यक्ष टाइपिङ
+
+4\. English + Nepali Mixed
+
+Input: `Ma office jadai chhu today`
+
+Output: म office जाँदै छु today
+
+### Nepali feature checklist
+
+* पूर्ण Unicode Devanagari support.
+
+* Unicode normalization (NFC/NFD handling).
+
+* मात्रा र हलन्त व्यवस्थापन।
+
+* संयुक्त अक्षर।
+
+* आधा अक्षर।
+
+* रेफ र रकार।
+
+* चन्द्रबिन्दु, अनुस्वार, विसर्ग।
+
+* सबै नेपाली punctuation।
+
+* नेपाली अंक ०–९।
+
+* English digits 0–9।
+
+* Bikram Sambat date format support।
+
+* नेपाली मिति र समय snippets।
+
+* नेपाली autocorrect।
+
+* नेपाली word prediction।
+
+* नेपाली personal dictionary।
+
+* Roman-to-Devanagari transliteration।
+
+* Devanagari-to-Roman conversion।
+
+* Nepali-English translation।
+
+* Nepali-Hindi translation।
+
+* Nepali grammar suggestions।
+
+* नेपाली speech-to-text।
+
+* Mixed Nepali-English voice recognition।
+
+* नेपाली synonym र antonym।
+
+* नेपाली spelling correction।
+
+* नेपाली formal writing assistant।
+
+* नेपाली email र application writer।
+
+* नेपाली educational writing assistant।
+
+* नेपाली business communication assistant।
+
+### Fonts: Free and open-source collection
+
+हामीले font engine लाई पनि modular बनाउनेछौँ।
+
+![Noto Sans Devanagari Font Download - Unicode Hindi Font](https://images.openai.com/static-rsc-4/I8PkLO857rkp9u9zeKimL44rjsgDJKnBMS1YZmnH-gqQ7nS90yLwm3YBbY2vBtQEu1mHF4uvFF0OmNCEEWomdI2PcbKrGCKAQE4CqIehWL9Rsu5HZEsZniDSktBzyrEUz6yrUjQdyn3kGwxHiT4bEN7rBnlVq6zDzJgVzMiPiAmSnBZbLN6-euJeme32uf59?purpose=fullsize)
+
+Noto Sans Devanagari
+
+General-purpose Devanagari
+
+[Font source](https://fonts.google.com/noto/specimen/Noto+Sans+Devanagari?utm_source=chatgpt.com)
+
+![Noto Serif Devanagari Font — Free Download & Preview — FontFYI](https://images.openai.com/static-rsc-4/DCbb47G726GpXJq9w60OhyPf4oycBoR_h8oVc_3GE2ZnVFj1K8_sXMLQ9apYg-5dSXdJaQEokZefoSrmS9VkaOvtNR2CPzVSd6ywXs-5OBhJGvRl3M_lvX6sHnfcAsjqqKIrR4q2LCZd651WzA5CQdn3fsP6RfEKhIHbVPw4Lqt3uQ8relgViMtqyrNlwzTv?purpose=fullsize)
+
+Noto Serif Devanagari
+
+Serif typography
+
+[Font source](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari?utm_source=chatgpt.com)
+
+![Ek Series font samples :: Behance](https://images.openai.com/static-rsc-4/tz61t0q3S3uEChQ1vKYUpmywGdpG-YdnUyXYZBuVczReoPl9gc4YyviAUJ0SU6NsizoYXCdhmpHNGSsbrp7LOc07VsvWnVzTBEJ65sAHF3VaLxQ2loUOW4jaMUu7h3O7z4QOXNxPLWgFgwStBOERwp6C38_yxRFAmhryorqTcmnqoOJEWh7qr3VN6BazDz4W?purpose=fullsize)
+
+Mukta
+
+Modern UI typography
+
+[Font source](https://fonts.google.com/specimen/Mukta?utm_source=chatgpt.com)
+
+![Hind Devanagari Font Download](https://images.openai.com/static-rsc-4/j7QruGzGa7zbH_4q1GQnbKfjEWKijUtb0L9J3SvJAJwsBm51YgmPFP6__LXmZQve8WhGMfCCjXyMXzUY4gyTaI1NOa7pBy008pgmjWR2UZa0Ir9hffMxL-dG2an0f2BW6iT53UmHk_5LZD2_8w6oyLaiKK9SNGt3ZIv-G8whcEuEnyol4e-zfNHQXN3TcAJ_?purpose=fullsize)
+
+Hind
+
+Clean reading typography
+
+[Font source](https://fonts.google.com/specimen/Hind?utm_source=chatgpt.com)
+
+थप रूपमा:
+
+* Tiro Devanagari Hindi.
+
+* Noto Sans.
+
+* Inter.
+
+* Roboto.
+
+* Lato.
+
+* Source Sans 3.
+
+* Nunito Sans.
+
+* Atkinson Hyperlegible.
+
+Font थप्दा प्रत्येक font को actual Devanagari glyph coverage, weight, license र file size validate गर्नुपर्छ।
+
+एउटा महत्त्वपूर्ण सीमा: Keyboard मा font परिवर्तन गर्दा keyboard का अक्षर र key labels परिवर्तन गर्न सकिन्छ। तर WhatsApp, Facebook वा अन्य app मा insert भएको text को font ती app ले नियन्त्रण गर्छन्। हामीले target app को font जबर्जस्ती परिवर्तन गर्न सक्दैनौँ।
+
+### 3\. Advanced Manual Customization System
+
+तपाईंले भनेजस्तै user ले keyboard लाई आफैँ customize गर्न पाउनुपर्छ।
+
+![How to Change the Keyboard Layout in the Swiftkey Keyboard in Android - Technipages](https://images.openai.com/static-rsc-4/9cARSpeDejqNE1hbAtHf_kNpJz7x5acwHseA1siAjvAeNXjZ3cLSW6-CIC90zjVM9283vJ3WGfWt5WNs4qH7p16yzMA-d_YHlb8sBcXWVnFKOv8qlwkj6WaZMGx0zcnFaTCKcA5Dc32ZFQ9T2oyuzCmsMVCccLaANeg2QulFz9mdTGXytAGdnj3cb3gXeUUJ?purpose=fullsize)
+
+![How to Make the Keyboard Bigger on Android - Make Tech Easier](https://images.openai.com/static-rsc-4/lgRRKcllsIvumKXoQAFUTmMsktyLLTSwxsVf7GkZfUpblsjemSrME2kOxtq4T40kKiOlNzRM6d7AvAZ9Rbrm0cmiWZKdkQVuwXgh2CzOudmbec93YBYH_n2e0JkPeeV4P6E-jyUM_0HaLEjxPEzDrHLg_LJX1VA5lBqqk2FYhwSaufQBINLGkOUt_3d3OxqY?purpose=fullsize)
+
+![FlorisBoard 0.3.14 New theme engine + stylesheet editor mega-thread · florisboard florisboard · Discussion #1531 · GitHub](https://images.openai.com/static-rsc-4/mlKuyIn_iV6sAEuWRcnlm0551bWWSsTU_4sA_u3kpZnXNRBl9VcVdFdjNyJEkgCwb1Nx_utnikUe-9DLCN1ayGHCIKOY5x8Amna_8jfkDMZHUwb5_d3KZJGy3X2YkVphrhq2B1dZBZ3qOqUkf9Jhe--CB-7kDCg53c7DWSf2Q5A_uPsS-RA7ZlaG7w9ePvht?purpose=fullsize)
+
+![갤럭시 휴대폰, 삼성 키보드 오타 줄이는 방법](https://images.openai.com/static-rsc-4/r-1Rg7n0Q3mI0NEfd6xI58PjAlglSHIcMy4vzAm1qimLjsaSFBckz5GZ-7n9TculzEpnwJmXNvo88g-tnd4oC7tEFpf1e4aqW0-1_5a-Hs3xZLEusCi6Lfo_Ksy4g4DfIXhlSguoe1v0_xev_iFbA5MI4cr6AN3jsW0iq0nWnIWmnp74wzikuEba20FaQ_u9?purpose=fullsize)
+
+![The Big Keyboard](https://images.openai.com/static-rsc-4/TD8Ytqr773kmk4fVlyCqc4tGnNHNY9LxHl7StkainGI6Rk7aTHpdkfV1SAeM4o2vFNWfEIsyo5ALTaI3sZBOz0MO89xc1HcZd_7jeXv35GIDDklO63BnVNVAyCUZm5IDEOj2BOmydQCJsv8k8ibaR4x26gDFgBCPl7h14R6xyCvefFJphsGPzgPIFtnhvj95?purpose=fullsize)
+
+![4 manières de changer la couleur d'un clavier Samsung](https://images.openai.com/static-rsc-4/CVbD6qQ-FjkEot8AhvjWtmZFmo87JEIhFn8yRQj8TdoIH5Fl7ePOnT0vkj84o5yLIPeeOxnuG_gINsS2mkcGlwU-6ztEh-6uXjbFkaRQc5sv-JgDlVk2EIwbBaRFBZ21ZA6K2wUF9m3Lo0hw0qKgsMQApNuedwTCwctJZDgo55AWzkESOhks7nYet55tGbuY?purpose=fullsize)
+
+![Bear - AI Keyboard - Utilities App | MWM](https://images.openai.com/static-rsc-4/MpDlH5KzvpOi26zpl8svvKTZfsdqtdjE7kDYBo79Acqk7vT2PR2wEVbiIj3_W_oX5HV3AsN0OMflyHSRR3xueBgU-7MK79ogbD6o6rkSZyq6Wa8ZmGn1itMfZ6D7QFhswpgtxho8A_WH-XWSBVabCKVr_U7JobnZBsTwwg5rb3nkW9wsNiSyL3S3AUpdOVOK?purpose=fullsize)
+
+![CleverKeys | F-Droid - Free and Open Source Android App Repository](https://images.openai.com/static-rsc-4/6RzYw1strE9kDmxIFoklxg_u4Y-x0y6jaHhbJEBDW7Q02Q_PjvSesSvaZwywnyZas2Mi0tCwkomWllt6V2qhaiAx2fYBvOrRmpDtDR26Eqgq9CCMRlnBCAU1jERzKVa--Q6RaekoRm4NDV2dOmf579kzX0mI4HeXoSBAKn-xkXDtefB0ckzv6f5CFbhhTSYT?purpose=fullsize)
+
+![幅寄せ＆サイズやキー配列を変えられる ATOK for iOSがさらに進化 - 週刊アスキー](https://images.openai.com/static-rsc-4/J3CnU4fdN7vAps8SNY3Bi-UA8vKLJlbOgkU3-299Qg61Ovqq751vZMxIGSmlfsyMwpTZItgIBhX156DmQ4cgx2m5BBxNnIf0zqR8-e4qjdWIAKJmZfFvfZ23SV_l-W13zLp4ZSgtFXstITNDtGzUk4hjpIwr5Mlq5WuCSk5OW84LV_QRNP6cllTf-ABnhC_0?purpose=fullsize)
+
+![FAQ — Big Keyboard: Easy Homescreen](https://images.openai.com/static-rsc-4/oV32XbR7Sv91_Fe6QYDP7BEAd1wzrbOYQh1wP2Sgd3X10MnaDo494i10ZzAcIz_OSlgzizPd_rmUrhfpiYWEGkogBfQLE3kX8KbpM3iSlaqRCkQs7JRQBvW7UvrFBjpwDaDUPcSmdjEiRckFIpZGcEaGsacpHAWuh95rqLB6XFmimropHGXLKJ_G0PepkUQp?purpose=fullsize)
+
+![Keyboard 5.1 Adds Customizable Themes](https://images.openai.com/static-rsc-4/JJleMYMSdk-PMV7lnYhZnMrXGkZmMGJTqv0m_KhpRwcHGI4HUI8u1mKAQ6Yw9fB-j0XxNa0HP6B7bkNGFecoh-sfT2_KtKqp6Jf-C5DX-IzBbLlBNXV4qKM4DptM0ft_2YwQbqJxhkrWBSAbcsQIoCqj9ZBO3Wli2Xbo7lHQIJFrYHwfBlZtyHg3je0wWV7O?purpose=fullsize)
+
+![Samsung Telefonlarda Klavye Değiştirme ve Dil Ayarları Rehberi | Tefoniq](https://images.openai.com/static-rsc-4/9P4TocJCYOX2w8bg3OuFJntt5t7eKO4u9KH-jNwkoq4Wy0kbhRwMYsKa_UrncX1PvuYPHTTZyv8T-_Hexk_nqDa5jJSjBBVbYvqOy6iwhQRlS7HNEArDESmTet-9Hm25vu_QMZuaH4cV3qoc1XfScTCo2ZdbZyRgnOHecHFaFs6KFd2jz9561aI-ek5vGPnx?purpose=fullsize)
+
+![How to change default keyboard on Android smartphone and why you should consider it - Times of India](https://images.openai.com/static-rsc-4/M7SU26kQUVv_UumOWsT1qfX1Lxub9Sm98PuNerIPM8858anLgqJTgmNNpE_r9nhnac-aS3dQ9HiagSnsXASv716T44veVNGhdOrocD4s-cSDttpCdeJKKdfC1JBv-5oAgul1Rc-dS87uH6HGOz2KLkIiMT19CccgROV2ZTFGjAPs5qfnt2SOXlzn2WZEg1H8?purpose=fullsize)
+
+### Customization settings
+
+| Setting                | Control               |
+| ---------------------- | --------------------- |
+| Keyboard height        | Slider                |
+| Keyboard width         | Slider                |
+| Left/right alignment   | Adjustable            |
+| Key width              | Slider                |
+| Key height             | Slider                |
+| Key spacing            | Slider                |
+| Keyboard corner radius | Slider                |
+| Key corner radius      | Slider                |
+| Toolbar height         | Adjustable            |
+| Font size              | Slider                |
+| Font family            | Dropdown              |
+| Key label font         | Dropdown              |
+| Key background         | Color picker          |
+| Key text color         | Color picker          |
+| Keyboard background    | Color picker          |
+| Transparency           | Slider                |
+| Keyboard position      | Left / Center / Right |
+| Haptic intensity       | Slider                |
+| Sound                  | On / Off              |
+| Animation              | On / Off              |
+| One-handed mode        | Left / Right          |
+| Number row             | On / Off              |
+| Symbol shortcuts       | Customizable          |
+
+### Theme presets
+
+* Professional Teal.
+
+* Pure White.
+
+* AMOLED Black.
+
+* Midnight Navy.
+
+* Minimal Grey.
+
+* Ocean Blue.
+
+* Forest Green.
+
+* Material You Dynamic.
+
+* Custom Theme Builder.
+
+अर्को महत्त्वपूर्ण सुविधा: Live Keyboard Preview। User ले slider परिवर्तन गर्दा keyboard preview तुरुन्त परिवर्तन हुनुपर्छ।
+
+### 4\. Gemini Latest Models: Argon, Carbon, Neon
+
+तपाईंले उल्लेख गर्नुभएका model family हरूको हालको official model catalogue पनि जाँच गरेको छु।
+
+### Gemini 4 model family
+
+Gemini 4 Argon
+
+Available
+
+Model ID: `gemini-4-argon`
+
+Gemini 4 Carbon
+
+Available
+
+Model ID: `gemini-4-carbon`
+
+Gemini 4 Neon
+
+Available
+
+Model ID: `gemini-4-neon`
+
+Additional model
+
+`gemini-4-hydrogen`
+
+Google को December 2026 को model documentation अनुसार। API access र model availability project मा validate गर्नुपर्छ। Google DeepMind +2
+
+हामीले यी model IDs hardcode गरेर स्थायी बनाउने छैनौँ। Gemini Models API बाट उपलब्ध models retrieve गर्ने, capability validate गर्ने र settings मा देखाउनेछौँ।
+
+### 5\. OpenRouter: Automatic Latest Free Models
+
+Dynamic OpenRouter Model Registry
+
+Model catalogue
+
+Dynamic
+
+* Fetch available models.
+
+* Filter free models.
+
+* Detect supported context length.
+
+* Validate model capabilities.
+
+* Check model availability.
+
+* Select preferred model.
+
+* Automatic fallback.
+
+* Rate-limit handling.
+
+* Daily catalogue refresh.
+
+* Manual refresh button.
+
+* Model health status.
+
+OpenRouter को `/api/v1/models` catalogue र `openrouter/free` dynamic routing प्रयोग गर्ने। OpenRouter +2
+
+[Open current free model catalogue](https://openrouter.ai/models?pricing=free&utm_source=chatgpt.com)
+
+API validation मा:
+
+* API key format validation.
+
+* Authentication test.
+
+* Provider connection test.
+
+* Model ID validation.
+
+* Free/paid pricing validation.
+
+* Context limit validation.
+
+* Text generation test.
+
+* Streaming test.
+
+* Timeout test.
+
+* Fallback test.
+
+* Quota and rate-limit detection.
+
+एकदम महत्त्वपूर्ण: Google API key वा OpenRouter secret लाई APK मा hardcode गर्नु हुँदैन। Production मा authenticated backend proxy वा सुरक्षित provider integration प्रयोग गर्नुपर्छ। Gemini का लागि Firebase AI Logic र App Check को विकल्प पनि छ। Firebase +1
+
+### 6\. Online + Offline Hybrid Voice Engine
+
+हाम्रो voice system ले इन्टरनेट नभए पनि basic voice typing उपलब्ध गराउने लक्ष्य राख्नुपर्छ।
+
+| Component                  | Implementation                                 |
+| -------------------------- | ---------------------------------------------- |
+| Online speech              | Android speech services / supported cloud APIs |
+| Offline speech             | sherpa-onnx model evaluation                   |
+| Multilingual transcription | Language-specific recognition                  |
+| Nepali recognition         | Dedicated Nepali dataset/model evaluation      |
+| Roman Nepali               | Transliteration post-processing                |
+| Auto punctuation           | Local rules + AI enhancement                   |
+| Voice editing              | Command parser                                 |
+| Voice language             | Manual selection + detection                   |
+
+Online र offline दुवै mode उपलब्ध हुनुपर्छ। Offline Nepali recognition को accuracy परीक्षण गरेर मात्र production-ready घोषणा गर्ने। [sherpa-onnx open-source speech toolkit](https://github.com/k2-fsa/sherpa-onnx?utm_source=chatgpt.com)।
+
+### 7\. Google AI Studio Master Implementation Prompt
+
+अब तलको prompt Google AI Studio को Build → Android App मा प्रयोग गर्ने गरी तयार गरेको छु।
+
+यसले AI Studio लाई केवल UI mockup बनाउन होइन, वास्तविक Android application, native keyboard service, language engine, AI gateway र settings system बनाउन निर्देशन दिन्छ।
+
+# MASTER BUILD PROMPT — MindSparQ AI Keyboard
+
+## 1. PROJECT IDENTITY
+
+Build a production-oriented, modular, AI-powered multilingual Android keyboard named:
+
+**MindSparQ AI Keyboard**
+
+Tagline: Type Smarter. Speak Faster. Create Anything.
+
+Product objective:
+
+Create a genuinely functional system-wide Android keyboard that combines the strongest practical features of Gboard, Microsoft SwiftKey, Grammarly, FlorisBoard, HeliBoard and modern AI writing assistants, with particular emphasis on Nepali Unicode, Romanized Nepali, English, multilingual typing, privacy, performance and AI-powered productivity.
+
+This is a real application, not a design prototype.
+
+## 2. DEVELOPMENT ENVIRONMENT — MANDATORY
+
+Use Google AI Studio Build Mode with the Android application option.
+
+Required stack:
+
+- Kotlin
+- Jetpack Compose for application screens
+- Native Android InputMethodService for the actual keyboard
+- Android InputConnection for text insertion and editing
+- Room / SQLite for local persistence
+- Android Keystore for sensitive local credentials
+- Kotlin Coroutines and Flow
+- Retrofit or Ktor for networking
+- WorkManager for appropriate background maintenance
+- Modular Clean Architecture
+- MVVM for presentation state
+- Material 3 with a custom premium design system
+
+Do not replace the native keyboard engine with a WebView, a React page, or a Compose-only demonstration.
+
+Compose may be used for the keyboard surface where technically appropriate, but the actual system keyboard must be registered and operate through Android's Input Method Framework.
+
+Use compatible stable dependency versions. Do not invent dependency versions or use abandoned libraries.
+
+## 3. PLATFORM STRATEGY
+
+### Release 1: Android
+
+Support:
+- Android phones
+- Android tablets
+- Portrait and landscape
+- Different screen sizes and densities
+- Different Android manufacturers
+- Third-party applications
+- Messaging applications
+- Browsers
+- Email applications
+- Productivity applications
+- Hardware keyboard coexistence
+
+Respect Android secure input fields and system restrictions.
+
+### Future releases
+
+Design extension points for:
+
+- iOS and iPadOS using Swift and UIKit keyboard extensions
+- Linux using IBus and Fcitx5 input-method integrations
+- Windows using Text Services Framework
+- macOS using InputMethodKit
+
+Do not pretend that one Android APK can operate as a system-wide keyboard on every operating system.
+
+Create platform-neutral data formats and documented API contracts for future ports.
+
+## 4. PRODUCT MODULES
+
+Build these modules independently, with clear interfaces and dependencies.
+
+1. keyboard-engine
+2. typing-intelligence
+3. nepali-language-engine
+4. multilingual-engine
+5. emoji-engine
+6. clipboard-engine
+7. ai-gateway
+8. ai-writing-assistant
+9. voice-engine
+10. dictionary-engine
+11. translation-engine
+12. theme-engine
+13. customization-engine
+14. privacy-engine
+15. settings-engine
+16. analytics-engine
+17. accessibility-engine
+
+Avoid unnecessary microservices and heavyweight dependencies.
+
+## 5. CORE KEYBOARD ENGINE
+
+Implement:
+
+- QWERTY layout
+- English keyboard
+- Nepali keyboard
+- Numeric keyboard
+- Symbols keyboard
+- Long-press alternate characters
+- Shift and Caps Lock
+- Backspace
+- Enter and Space
+- Cursor navigation
+- Spacebar cursor control
+- Auto capitalization
+- Auto punctuation
+- Word suggestions
+- Autocorrection
+- Personal dictionary
+- Text shortcuts
+- Swipe typing architecture
+- One-handed mode
+- Split layout for tablets
+- Number row
+- Customizable toolbar
+- Hardware keyboard support
+- Undo and redo where safely supported
+
+All key events must insert or modify text in the currently focused application.
+
+Use composing text appropriately for prediction and autocorrection.
+
+Do not lose user text when switching keyboard modes.
+
+## 6. NEPALI UNICODE ENGINE — CRITICAL PRIORITY
+
+Nepali support must be implemented as a first-class language system.
+
+### Required input modes
+
+A. Romanized Nepali:
+- namaste → नमस्ते
+- mero naam → मेरो नाम
+- tapailai kasto chha → तपाईंलाई कस्तो छ
+- ma school jadai chhu → म स्कूल जाँदै छु
+
+B. Direct Devanagari Unicode input.
+
+C. Traditional Nepali keyboard layout.
+
+D. English + Nepali mixed-language input.
+
+### Unicode requirements
+
+Support:
+
+- Devanagari Unicode characters
+- Unicode normalization
+- Vowel signs and dependent vowels
+- Halant and conjunct consonants
+- Reph and rakar
+- Chandrabindu
+- Anusvara
+- Visarga
+- Nukta where relevant
+- Devanagari numerals
+- Latin numerals
+- Nepali punctuation
+- Unicode-compatible text insertion
+- Correct cursor movement around combining characters
+- Correct deletion of complete grapheme clusters
+- Rendering and editing of complex conjuncts
+
+Do not split combining characters or conjuncts incorrectly during backspace operations.
+
+### Nepali language intelligence
+
+Implement:
+
+- Nepali autocorrection
+- Nepali word suggestions
+- Roman-to-Devanagari transliteration
+- Devanagari-to-Roman conversion
+- Nepali spell-checking
+- Nepali dictionary
+- Nepali synonyms
+- Nepali antonyms
+- Nepali grammar assistance
+- Nepali-English translation
+- English-Nepali translation
+- Nepali speech transcription
+- Mixed Nepali-English transcription
+- Formal Nepali writing assistance
+- Nepali date and calendar formatting
+- Bikram Sambat date snippets
+- Nepali number conversion
+
+Use legally distributable open-source dictionaries and linguistic datasets.
+
+Do not fabricate vocabulary databases.
+
+### Transliteration quality
+
+Maintain a configurable transliteration engine.
+
+Requirements:
+
+- Real-time candidate generation
+- Multiple candidate words
+- Context-aware suggestions
+- Personal dictionary
+- User corrections
+- Undo
+- Roman and Devanagari mode switching
+- Preserve English words in mixed sentences
+- Never force an uncertain transliteration without user selection
+
+Build unit tests using real Nepali phrases and edge cases.
+
+## 7. MULTILINGUAL ENGINE
+
+Initial language priority:
+
+1. Nepali
+2. English
+3. Romanized Nepali
+
+Architect the system to add Hindi and other languages later.
+
+Provide:
+
+- Language selection
+- Language switching
+- Language-specific dictionaries
+- Language-specific layouts
+- Mixed-language typing
+- Automatic language detection where reliable
+- Language-specific suggestions
+- Translation
+- User-defined language preferences
+
+Do not claim support for a language until its input mapping, dictionary, prediction and testing requirements are satisfied.
+
+## 8. FONT MANAGEMENT SYSTEM
+
+Implement a font management and typography customization system.
+
+Use properly licensed open-source fonts, including:
+
+- Noto Sans Devanagari
+- Noto Serif Devanagari
+- Mukta
+- Hind
+- Tiro Devanagari Hindi
+- Noto Sans
+- Roboto
+- Inter
+- Lato
+- Source Sans 3
+- Nunito Sans
+- Atkinson Hyperlegible
+
+Verify font licenses, glyph coverage, file sizes and redistribution permissions.
+
+Features:
+
+- Font family selector
+- Font size selector
+- Keyboard label typography
+- Nepali font preview
+- English font preview
+- Bold and regular weight selection where available
+- Font download manager
+- Font import where legally and technically supported
+- Font cache
+- Remove downloaded fonts
+- Default font reset
+
+IMPORTANT:
+Distinguish keyboard UI typography from text inserted into other applications. Never promise that changing a keyboard font will change the recipient application's text font.
+
+Do not bundle every font in the initial APK. Download optional font packages when requested.
+
+## 9. ADVANCED KEYBOARD CUSTOMIZATION
+
+Provide a fully interactive customization workspace.
+
+Settings:
+
+- Keyboard height
+- Keyboard width
+- Left alignment
+- Center alignment
+- Right alignment
+- Left and right margins
+- Key width
+- Key height
+- Key spacing
+- Key radius
+- Keyboard radius
+- Toolbar height
+- Font size
+- Font family
+- Key text size
+- Key background
+- Key text color
+- Keyboard background
+- Transparency
+- Keyboard elevation
+- Key shadows
+- Animation speed
+- Haptic intensity
+- Key sound
+- Number row
+- Toolbar icon selection
+- Emoji shortcut
+- One-handed layout
+- Landscape layout
+- Tablet layout
+
+### Interaction requirements
+
+- Live preview while changing settings.
+- Sliders must update the preview immediately.
+- Reset individual settings.
+- Reset all settings.
+- Save custom themes.
+- Rename custom themes.
+- Duplicate themes.
+- Import and export theme configurations.
+- Day and night theme scheduling.
+- Preserve settings after application restart.
+
+Never make decorative sliders that do not change the actual keyboard.
+
+## 10. PREMIUM DESIGN SYSTEM
+
+Create a polished, minimalist and professional design.
+
+Visual direction:
+
+- Premium mobile interface
+- iPhone-inspired simplicity
+- Modern Android Material 3 principles
+- Consistent spacing
+- Carefully balanced typography
+- Rounded but restrained components
+- Smooth interactions
+- Excellent readability
+- No crowded layouts
+
+Default palette:
+
+Primary: Teal
+Secondary: Green
+Accent: Blue
+Background: White
+Dark background: Deep Navy / AMOLED Black
+
+Create:
+
+- Professional Light
+- Professional Dark
+- AMOLED Black
+- Ocean Blue
+- Forest Green
+- Minimal Grey
+- Custom Theme
+
+The keyboard itself must remain compact and comfortable.
+
+## 11. EMOJI, STICKER AND EXPRESSION ENGINE
+
+Implement a complete Unicode emoji discovery system.
+
+- Unicode emoji dataset
+- Latest supported Unicode release
+- Emoji sequences
+- Skin tones
+- Gender variations
+- Family emoji
+- Emoji search
+- Semantic search
+- Categories
+- Recently used
+- Favorites
+- Frequently used
+- Emoji prediction
+- Emoji combinations
+- Custom collections
+- Stickers
+- GIF discovery
+- Kaomoji
+- Emoticons
+- Special symbols
+- Copy and paste
+
+Build the data-update mechanism to support new Unicode versions without requiring a complete application rewrite.
+
+Use open Unicode and CLDR data with correct attribution and licensing.
+
+Do not invent unsupported emoji glyphs.
+
+Custom stickers and images must be clearly distinguished from standardized Unicode emojis.
+
+## 12. AI GATEWAY
+
+Implement a provider-independent AI Gateway.
+
+Providers:
+
+A. Google Gemini API
+B. OpenRouter API
+C. Future OpenAI-compatible providers
+D. Future local AI models
+
+### Gemini model discovery
+
+Include these requested model IDs:
+
+- gemini-4-argon
+- gemini-4-carbon
+- gemini-4-neon
+- gemini-4-hydrogen
+
+Retrieve the currently supported model list from the official API.
+
+Do not assume that a listed model is available to every account.
+
+Validate:
+
+- Model existence
+- API access
+- Model capability
+- Context limit
+- Output limit
+- Streaming support
+- Rate limits
+- Availability
+
+Allow the user to choose a preferred model.
+
+Never hardcode a model as permanently latest.
+
+### OpenRouter
+
+Use:
+
+Base URL:
+https://openrouter.ai/api/v1
+
+Implement:
+
+- Dynamic model catalogue
+- Free model discovery
+- Paid model discovery
+- Free-only filter
+- Model capability detection
+- Model validation
+- Model search
+- Model selection
+- Provider selection
+- Automatic fallback
+- Rate-limit detection
+- Connection validation
+- Streaming
+- Retry
+- Timeout handling
+- Usage information
+- Pricing information
+- Manual model refresh
+- Scheduled catalogue refresh
+
+Support the dynamic free router:
+
+openrouter/free
+
+Also support specific model IDs and their free variants when available.
+
+Do not maintain a permanently hardcoded free-model list.
+
+### Provider configuration
+
+- Add provider
+- Edit provider
+- Remove provider
+- Test connection
+- Validate credentials
+- Fetch models
+- Select default model
+- Set fallback model
+- Set free-only preference
+- Set maximum output length
+- Set timeout
+- Configure retry policy
+- Enable or disable provider
+- Display connection status
+
+### API SECURITY
+
+Never embed permanent production API secrets in APK source code or BuildConfig.
+
+Use an authenticated backend proxy for production provider requests.
+
+For Gemini, evaluate Firebase AI Logic and App Check.
+
+For OpenRouter, use a secure backend integration with per-user authentication, quota enforcement, request validation and encrypted server-side credential storage where applicable.
+
+If personal BYOK is supported, clearly disclose its security implications and provide revocation controls.
+
+Never send user text to a provider without an explicit user action.
+
+## 13. AI WRITING ASSISTANT
+
+Implement a contextual AI writing panel.
+
+Features:
+
+- Generate text
+- Rewrite text
+- Grammar correction
+- Spelling correction
+- Punctuation correction
+- Paraphrasing
+- Synonyms
+- Antonyms
+- Summarization
+- Text expansion
+- Text shortening
+- Translation
+- Professional writing
+- Academic writing
+- Business writing
+- Email writing
+- Reply generation
+- Social media captions
+- Hashtag generation
+- Sentence continuation
+- Bullet conversion
+- Tone adjustment
+- Explain selected text
+
+Tone presets:
+
+- Professional
+- Formal
+- Friendly
+- Casual
+- Academic
+- Creative
+- Persuasive
+- Polite
+- Confident
+- Concise
+- Empathetic
+
+Allow:
+
+- Select text
+- Enter custom instruction
+- Generate multiple alternatives
+- Regenerate
+- Compare results
+- Preview changes
+- Insert selected result
+- Replace selected text only after confirmation
+- Undo AI insertion
+
+Do not automatically overwrite existing user text.
+
+## 14. VOICE ENGINE — ONLINE + OFFLINE HYBRID
+
+Implement an independent speech recognition module.
+
+Online:
+- Android speech recognition services
+- Supported cloud transcription providers
+- Gemini-compatible transcription workflows where available
+
+Offline:
+- Evaluate sherpa-onnx
+- Evaluate appropriate local speech models
+- Download optional language models
+- Manage model storage
+- Select offline language
+- Test model availability
+
+Features:
+
+- One-tap dictation
+- Continuous dictation
+- Real-time transcription
+- Pause and resume
+- Manual transcript editing
+- Auto punctuation
+- Auto capitalization
+- Nepali voice typing
+- English voice typing
+- Mixed Nepali-English
+- Roman Nepali output
+- Voice-to-text translation
+- Voice-to-email
+- Voice-to-summary
+- Voice editing commands
+
+Voice commands:
+
+- Delete last word
+- Delete last sentence
+- New paragraph
+- Add comma
+- Add full stop
+- Correct previous sentence
+- Make professional
+- Translate to English
+
+Do not claim offline Nepali recognition works until it passes real-device language accuracy testing.
+
+Respect Android microphone permissions and background execution restrictions.
+
+Provide clear recording indicators and stop controls.
+
+## 15. SMART CLIPBOARD
+
+Implement:
+
+- Clipboard history
+- Configurable retention
+- Pinned items
+- Favorites
+- Search
+- Categories
+- Text snippets
+- URLs
+- Emails
+- Phone numbers
+- Code snippets
+- Templates
+- Duplicate detection
+- Clipboard editing
+- Bulk delete
+- Auto expiration
+- Encrypted local storage
+- Optional device synchronization
+
+AI operations:
+
+- Summarize
+- Rewrite
+- Translate
+- Extract important information
+- Convert to checklist
+- Generate reply
+
+Never silently collect passwords, OTPs or sensitive information.
+
+Respect Android clipboard privacy restrictions.
+
+## 16. DICTIONARY AND LANGUAGE INTELLIGENCE
+
+Implement:
+
+- Definitions
+- Synonyms
+- Antonyms
+- Pronunciation
+- IPA
+- Parts of speech
+- Word origins
+- Idioms
+- Phrasal verbs
+- Collocations
+- Grammar explanation
+- British and American English
+- Nepali meanings
+- English-Nepali examples
+- Contextual vocabulary
+
+Use a local dictionary first whenever practical, then cloud AI for more advanced contextual explanations.
+
+Clearly distinguish verified dictionary results from AI-generated suggestions.
+
+## 17. PRIVACY AND SECURITY
+
+This is a mandatory product requirement.
+
+- No keystroke logging.
+- No hidden transmission of typed text.
+- No silent AI processing.
+- No unnecessary analytics.
+- No advertising SDK collecting text.
+- Password-field protection.
+- Sensitive-field protection.
+- Incognito typing.
+- Local encrypted clipboard.
+- Secure preferences.
+- User-controlled permissions.
+- Explicit cloud AI consent.
+- Provider-specific privacy notices.
+- Delete all local history.
+- Clear AI history.
+- Network activity transparency.
+- Secure authentication.
+- API quota enforcement.
+- Dependency vulnerability checks.
+
+Normal typing must work without internet.
+
+Keyboard operation must not depend on an AI provider being available.
+
+## 18. MAIN APPLICATION SCREENS
+
+Build actual functional screens:
+
+1. Welcome
+2. Onboarding
+3. Enable Keyboard
+4. Select Default Keyboard
+5. Home Dashboard
+6. Keyboard Preview
+7. Keyboard Settings
+8. Language Settings
+9. Nepali Settings
+10. Font Manager
+11. Theme Manager
+12. Customization Studio
+13. Emoji Settings
+14. Clipboard Manager
+15. AI Assistant
+16. AI Provider Manager
+17. Gemini Configuration
+18. OpenRouter Configuration
+19. Model Explorer
+20. Model Validation
+21. Voice Settings
+22. Offline Model Manager
+23. Dictionary
+24. Privacy Dashboard
+25. Permissions
+26. Accessibility
+27. Backup and Restore
+28. About and Licenses
+
+Every visible interactive element must have a working action.
+
+Do not include placeholder buttons, fake AI responses, fake API connection results, simulated validation, or invented model availability.
+
+## 19. PERFORMANCE REQUIREMENTS
+
+Target:
+
+- Keypress-to-visible-text P95 <= 30 ms.
+- Keyboard display P95 <= 200 ms on agreed reference devices.
+- Local dictionary lookup P95 <= 50 ms.
+- No network requests during ordinary typing.
+- No unnecessary background work.
+- Normal typing without internet.
+- Lazy-load large datasets.
+- Cache model metadata.
+- Avoid loading speech models until required.
+- Avoid large APK assets.
+- Monitor memory consumption.
+- Optimize battery usage.
+- Gracefully recover from process recreation.
+
+These are target values, not verified results.
+
+## 20. PRO FEATURE ARCHITECTURE
+
+The initial application must be open-source friendly.
+
+Separate features into:
+
+CORE:
+- Keyboard engine
+- Nepali Unicode
+- English typing
+- Basic emoji
+- Basic clipboard
+- Local dictionary
+- Themes
+- Core customization
+- Privacy controls
+
+OPTIONAL PRO MODULES:
+- Advanced AI quotas
+- Premium writing workflows
+- Advanced AI models
+- Multiple cloud providers
+- Advanced transcription
+- Cloud synchronization
+- Premium theme packs
+- Business templates
+- Team vocabulary
+- Enterprise management
+
+Do not artificially disable core keyboard functionality behind a subscription.
+
+Use feature flags and modular interfaces.
+
+Do not implement fake paywalls or inactive subscription buttons.
+
+Design future licensing and entitlement verification separately from the core keyboard engine.
+
+Review all third-party licenses before including code or assets.
+
+## 21. DATABASE AND DATA MANAGEMENT
+
+Design appropriate local tables for:
+
+- UserPreferences
+- KeyboardLayouts
+- LanguageProfiles
+- PersonalDictionary
+- CustomWords
+- ThemeConfigurations
+- FontConfigurations
+- ClipboardEntries
+- ClipboardCategories
+- FavoriteEmojis
+- RecentEmojis
+- TextSnippets
+- AIProviders
+- AIModelsCache
+- AIUsageRecords
+- PromptTemplates
+- VoicePreferences
+- OfflineModelMetadata
+- FeatureFlags
+
+Sensitive credentials must not be stored as ordinary plaintext database fields.
+
+Provide schema migrations and database tests.
+
+Do not store every keystroke or full conversation by default.
+
+## 22. TESTING REQUIREMENTS
+
+Create automated tests for:
+
+- Keyboard registration
+- Keyboard activation
+- Text insertion
+- Backspace
+- Cursor movement
+- Composing text
+- Emoji insertion
+- Nepali conjuncts
+- Unicode normalization
+- Romanized Nepali
+- Mixed-language typing
+- Clipboard
+- Theme persistence
+- Keyboard resizing
+- AI key validation
+- Model discovery
+- OpenRouter fallback
+- Gemini integration
+- Streaming
+- Voice permission handling
+- Offline mode
+- Password fields
+- Accessibility
+
+Test on different Android versions and manufacturers.
+
+Test in real text fields of multiple applications.
+
+Do not mark a test passed unless it has actually executed and returned a successful result.
+
+## 23. IMPLEMENTATION WORKFLOW
+
+Follow this order.
+
+PHASE 1:
+- Inspect the generated project.
+- Establish module structure.
+- Create Android manifest.
+- Register the native InputMethodService.
+- Build actual keyboard activation flow.
+- Implement functional basic typing.
+- Verify text insertion in external applications.
+
+PHASE 2:
+- Nepali Unicode engine.
+- Romanized Nepali.
+- English typing.
+- Language switching.
+- Dictionary.
+- Prediction.
+
+PHASE 3:
+- Theme system.
+- Font management.
+- Live customization.
+- Responsive layouts.
+- Emoji engine.
+
+PHASE 4:
+- Clipboard.
+- Snippets.
+- Search.
+- Local encrypted storage.
+
+PHASE 5:
+- Gemini provider.
+- OpenRouter provider.
+- Dynamic model registry.
+- Validation.
+- AI writing assistant.
+
+PHASE 6:
+- Online voice.
+- Offline voice.
+- Nepali voice evaluation.
+- Voice commands.
+
+PHASE 7:
+- Security audit.
+- Accessibility.
+- Performance optimization.
+- Backup and restore.
+
+PHASE 8:
+- Complete automated tests.
+- Physical-device testing.
+- Release preparation.
+- Technical documentation.
+
+## 24. EXECUTION RULES FOR THE AI STUDIO AGENT
+
+1. Start by creating an implementation inventory and architecture.
+2. Inspect existing files before modifying them.
+3. Preserve working code.
+4. Use real native Android components.
+5. Do not substitute mockups for working features.
+6. Implement one complete functional vertical slice at a time.
+7. Keep the project compilable after each major phase.
+8. Resolve build errors before moving to the next phase.
+9. Do not silently remove features.
+10. Do not introduce unnecessary dependencies.
+11. Do not hardcode API secrets.
+12. Do not fabricate successful tests.
+13. Do not invent API responses.
+14. Do not invent model availability.
+15. Document platform limitations.
+16. Maintain a feature implementation matrix.
+17. Maintain a test report.
+18. Maintain a changelog.
+19. Explain incomplete functionality honestly.
+20. Keep production requirements separate from future roadmap features.
+
+## 25. DEFINITION OF DONE
+
+The first production candidate is not complete until:
+
+- The app installs.
+- The keyboard appears in Android keyboard settings.
+- The keyboard can be enabled.
+- It can become the selected default keyboard.
+- It appears in third-party applications.
+- Text can be inserted correctly.
+- Backspace and cursor operations work.
+- English typing works.
+- Nepali Unicode typing works.
+- Romanized Nepali conversion works.
+- Language switching works.
+- Keyboard dimensions are adjustable.
+- Themes persist.
+- Fonts can be changed in the keyboard UI.
+- Emoji insertion works.
+- Clipboard works within Android's platform restrictions.
+- Gemini integration has been tested with a valid credential.
+- OpenRouter integration has been tested with a valid credential.
+- Provider failures do not break typing.
+- Privacy controls work.
+- Offline normal typing works.
+- Automated tests execute.
+- Physical-device verification is documented.
+
+Do not call the project production-ready merely because the application preview looks complete.
+
+## 26. FIRST ACTION
+
+Start by selecting the native Android app option in Google AI Studio Build Mode.
+
+Generate:
+
+1. Architecture document.
+2. Module structure.
+3. Android manifest.
+4. InputMethodService.
+5. Keyboard registration.
+6. Main application.
+7. Basic QWERTY keyboard.
+8. Functional text insertion.
+9. Keyboard enablement instructions.
+10. Initial build and test report.
+
+Prioritize a real working system-wide keyboard before implementing secondary AI features.
+
+After the first functional keyboard is verified, continue through the remaining phases without rewriting the working engine.
+
+Final product objective:
+
+**A fast, privacy-first, highly customizable, Nepali-first multilingual keyboard with integrated Gemini, OpenRouter, online/offline voice intelligence, extensive Unicode emoji support and an extensible open-source core with optional future Pro features.**
+
+### 8\. Google AI Studio मा कसरी सुरु गर्ने?
+
+![File:Google AI Studio icon (May 2026).svg - Wikimedia Commons](https://images.openai.com/static-rsc-4/4ozDJsdISnxNx2mZmfxzb0TuoPWp8Q6gUr8-eq4kr5YXxRzvOgLWo8uuDBWbu2LvJu0ZFc5lDzh1w5HiBFgVE8OR8BJXaHB76tfUAfcC28EaBNQJcb7IASx1t6adMxUW_OKSbjVTJi9Sf2nW20pfRj7eL6Vm6uIYZwE7YYkfLFKI82Ix7PUFVCqj9thlddta?purpose=fullsize)
+
+Google AI Studio
+
+Native Android application development
+
+Recommended
+
+Open Google AI Studio
+
+* Build Mode खोल्नुहोस्।
+
+* Android App चयन गर्नुहोस्।
+
+* माथिको Master Build Prompt पूरा paste गर्नुहोस्।
+
+* Generate गर्न दिनुहोस्।
+
+* Code tab मा generated Kotlin files inspect गर्नुहोस्।
+
+* Android emulator वा physical device मा परीक्षण गर्नुहोस्।
+
+* पहिलो keyboard काम गरेपछि तलको phase prompt प्रयोग गर्नुहोस्।
+
+### AI Studio मा क्रमशः दिने follow-up instructions
+
+Master prompt दिएपछि यी prompts क्रमशः प्रयोग गर्नुहोस्।
+
+01
+
+Build actual keyboard
+
+ Copy
+
+Implement Phase 1 completely. Register the native InputMethodService, build the real system-wide keyboard, enable it through Android settings and verify actual text insertion in external applications. Do not build a mock keyboard.
+
+02
+
+Nepali Unicode engine
+
+ Copy
+
+Implement the complete Nepali Unicode and Romanized Nepali engine, direct Devanagari layouts, conjunct handling, normalization, grapheme-safe deletion, Nepali dictionary and mixed English-Nepali typing. Add automated tests with real Nepali sentences.
+
+03
+
+Customization and fonts
+
+ Copy
+
+Implement the complete live keyboard customization system. Add adjustable width, height, left/right margins, alignment, key size, spacing, font family, font size, colors, transparency and theme persistence. Ensure all controls change the actual keyboard.
+
+04
+
+Emoji and clipboard
+
+ Copy
+
+Implement the Unicode emoji library, emoji search, skin tones, favorites, stickers, clipboard history, snippets, encryption and configurable retention. Test actual insertion.
+
+05
+
+Gemini and OpenRouter
+
+ Copy
+
+Implement secure AI provider integration, dynamic model discovery, Gemini model validation, OpenRouter free-model discovery, API testing, fallback routing, streaming, usage controls and AI writing tools. Never hardcode production secrets.
+
+06
+
+Voice intelligence
+
+ Copy
+
+Implement online and offline hybrid voice recognition, evaluate Nepali and English recognition, Roman Nepali output, mixed-language transcription, punctuation and voice editing commands. Test actual device microphone workflows.
+
+07
+
+Production audit
+
+ Copy
+
+Perform a complete A-Z production audit of the Android keyboard. Verify every screen, control, service, permission, API integration, database operation, privacy requirement, performance target and test. Fix verified defects without removing working features. Produce an honest release readiness report.
+
+### 9\. तीनवटा महत्त्वपूर्ण कुरामा विशेष ध्यान दिनुहोस्
+
+1\. Android: सबै Android applications मा काम गर्ने वास्तविक keyboard बनाउन सकिन्छ, तर password fields, secure applications र केही system-controlled fields मा Android को प्रतिबन्ध लागू हुन्छ।
+
+2\. iPhone: Custom keyboard को आफ्नै microphone access हुँदैन; त्यसैले voice-to-text का लागि companion application वा उपलब्ध native dictation workflow चाहिन्छ। Apple Developer Documentation +1
+
+3\. Laptop: Linux, Windows र macOS का लागि अलग native input-method integration आवश्यक हुन्छ। हाम्रो shared language र AI engine पछि पुनःप्रयोग गर्न सकिन्छ।
+
+मेरो अन्तिम सिफारिस: सुरुमा Android मा वास्तविक system-wide Nepali + English keyboard सफलतापूर्वक चलाउनुहोस्। त्यसपछि AI, voice, customization र बाँकी modules क्रमशः जोड्नुहोस्। यसले सुरुबाटै ठूलो तर अपूर्ण application बन्ने जोखिम घटाउँछ।

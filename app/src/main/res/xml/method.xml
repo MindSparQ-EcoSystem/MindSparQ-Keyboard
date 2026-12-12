@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.example.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+
+    <subtype
+        android:label="@string/subtype_english_us"
+        android:imeSubtypeLocale="en_US"
+        android:languageTag="en-US"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=qwerty" />
+
+    <subtype
+        android:label="@string/subtype_nepali_romanized"
+        android:imeSubtypeLocale="ne_NP"
+        android:languageTag="ne-Latn-NP"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=romanized_nepali" />
+
+    <subtype
+        android:label="@string/subtype_nepali_devanagari"
+        android:imeSubtypeLocale="ne_NP"
+        android:languageTag="ne-NP"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=devanagari_unicode" />
+
+</input-method>
