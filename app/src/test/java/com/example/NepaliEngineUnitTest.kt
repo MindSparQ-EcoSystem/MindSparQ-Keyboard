@@ -3,11 +3,17 @@ package com.example
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import com.example.core.security.PrivacyGuard
+import com.example.core.data.DeveloperInfo
 import com.example.core.data.FancyFontStyle
 import com.example.core.data.FontChoice
+import com.example.core.data.InputLanguageMode
 import com.example.core.data.KeySoundProfile
 import com.example.core.data.KeyboardConfigState
+import com.example.core.data.TextSnippetEntity
 import com.example.core.data.ToolbarActionId
+import com.example.core.update.AppUpdateCoordinator
+import com.example.engine.clipboard.DecryptedClipItem
+import com.example.engine.clipboard.SmartClipboardManager
 import com.example.engine.emoji.AnimatedStickerGifGenerator
 import com.example.engine.handwriting.HandwritingPoint
 import com.example.engine.handwriting.HandwritingRecognitionEngine
@@ -20,8 +26,12 @@ import com.example.engine.nepali.RomanNepaliTransliterator
 import com.example.engine.voice.VoiceCommand
 import com.example.engine.voice.VoiceInputController
 import com.example.engine.voice.VoiceUiState
+import com.example.ime.KeyboardGeometryEngine
+import com.example.ime.KeyboardLayer
+import com.example.ime.KeyboardLayouts
 import com.example.ime.PreviewInputBridge
 import com.example.ime.QuickMathEvaluator
+import com.example.ime.TraditionalQuickMatraItems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -254,6 +264,135 @@ class NepaliEngineUnitTest {
         )
         assertNotNull(devCandidates.firstOrNull())
         assertTrue(devCandidates.any { it.isNepaliCandidate() })
+    }
+
+    @Test
+    fun developerDetailsAnd24HourAutoUpdateRulesAreValid() {
+        assertEquals("MindSparQ Education and Technology", DeveloperInfo.ORGANIZATION)
+        assertEquals("Samay Budhathoki Chhetri", DeveloperInfo.FOUNDER)
+        assertEquals("Butwal-11, Kalikanagar, Nepal", DeveloperInfo.LOCATION)
+        assertEquals("+977 9857058666", DeveloperInfo.ESEWA_NUMBER)
+        assertEquals("merokhoj@gmail.com", DeveloperInfo.EMAIL)
+        assertEquals("https://mindsparqeducation.com.np", DeveloperInfo.WEBSITE_URL)
+        assertEquals("Let's Learn. Innovate. Create.", DeveloperInfo.MOTTO)
+        assertEquals(5, DeveloperInfo.SERVICES.size)
+
+        val now = 1_800_000_000_000L
+        assertTrue(AppUpdateCoordinator.isCheckDue(0L, now))
+        assertFalse(AppUpdateCoordinator.isCheckDue(now - (12L * 60L * 60L * 1000L), now))
+        assertTrue(AppUpdateCoordinator.isCheckDue(now - AppUpdateCoordinator.UPDATE_INTERVAL_MS, now))
+
+        assertTrue(AppUpdateCoordinator.isNewerVersion(2, 1))
+        assertFalse(AppUpdateCoordinator.isNewerVersion(1, 1))
+        assertFalse(AppUpdateCoordinator.isNewerVersion(0, 1))
+
+        val parsed = AppUpdateCoordinator.parseVersionManifestJson(
+            """{"versionCode": 2, "versionName": "1.1.0", "releaseNotes": "Voice improvements", "playStoreUrl": "https://play.google.com/store/apps/details?id=com.aistudio.mindsparq.kbmqvr"}"""
+        )
+        assertNotNull(parsed)
+        assertEquals(2, parsed!!.versionCode)
+        assertEquals("1.1.0", parsed.versionName)
+        assertEquals(
+            "https://play.google.com/store/apps/details?id=com.aistudio.mindsparq.kbmqvr",
+            AppUpdateCoordinator.sanitizeStoreUrl(parsed.storeUrl, "com.aistudio.mindsparq.kbmqvr")
+        )
+        assertEquals(
+            "https://play.google.com/store/apps/details?id=com.aistudio.mindsparq.kbmqvr",
+            AppUpdateCoordinator.sanitizeStoreUrl("https://evil.example/update.apk", "com.aistudio.mindsparq.kbmqvr")
+        )
+    }
+
+    @Test
+    fun keyboardGeometryEngineResolvesKeyHeightAndWidthIndependently() {
+        val tallKeysConfig = KeyboardConfigState(
+            showNumberRow = true,
+            keyHeightDp = 64f,
+            keyboardHeightDp = 300f,
+            keyWidthScale = 0.85f,
+            keyFontSizeSp = 24f,
+            subLabelFontSizeSp = 11f,
+            actionIconSizeDp = 26f
+        )
+        val resolved5Rows = KeyboardGeometryEngine.resolve(
+            config = tallKeysConfig,
+            rowCount = 5,
+            availableWindowWidthDp = 400f
+        )
+        // With 5 rows, keyRowHeightDp must still obey keyHeightDp = 64f instead of getting clamped at ~46dp
+        assertEquals(64f, resolved5Rows.keyRowHeightDp, 0.1f)
+        assertTrue(resolved5Rows.rowSideInsetDp > 0f)
+        assertEquals(24f, resolved5Rows.alphabetFontSizeSp, 0.1f)
+        assertEquals(11f, resolved5Rows.subLabelFontSizeSp, 0.1f)
+        assertEquals(26f, resolved5Rows.actionIconSizeDp, 0.1f)
+
+        val syncedHeight = KeyboardGeometryEngine.applyKeyboardHeightChange(
+            current = KeyboardConfigState(),
+            newKeyboardHeightDp = 420f,
+            activeRowCount = 5
+        )
+        assertEquals(420f, syncedHeight.keyboardHeightDp, 0.1f)
+        assertTrue(syncedHeight.keyHeightDp > 55f)
+
+        val syncedKeys = KeyboardGeometryEngine.applyKeyHeightChange(
+            current = KeyboardConfigState(),
+            newKeyHeightDp = 68f,
+            activeRowCount = 4
+        )
+        assertEquals(68f, syncedKeys.keyHeightDp, 0.1f)
+        assertTrue(syncedKeys.keyboardHeightDp > 350f)
+    }
+
+    @Test
+    fun smartClipboardFiltersSortPinnedToTopAndSnippetCategories() {
+        val clips = listOf(
+            DecryptedClipItem(1L, "Normal newer note", "TEXT", isPinned = false, isFavorite = false, createdAt = 300L, expiresAt = null),
+            DecryptedClipItem(2L, "Pinned older address", "TEXT", isPinned = true, isFavorite = false, createdAt = 100L, expiresAt = null),
+            DecryptedClipItem(3L, "https://mindsparqeducation.com.np", "URL", isPinned = false, isFavorite = true, createdAt = 200L, expiresAt = null)
+        )
+        val sortedAll = SmartClipboardManager.filterAndSortClips(clips, query = "", category = "ALL")
+        assertEquals(listOf(2L, 1L, 3L), sortedAll.map { it.id })
+
+        val pinnedOnly = SmartClipboardManager.filterAndSortClips(clips, query = "", category = "PINNED")
+        assertEquals(listOf(2L), pinnedOnly.map { it.id })
+
+        val urlSearch = SmartClipboardManager.filterAndSortClips(clips, query = "mindsparq", category = "URL")
+        assertEquals(listOf(3L), urlSearch.map { it.id })
+
+        val snippets = listOf(
+            TextSnippetEntity(1L, "/biz", "Business Intro", "MindSparQ Tech", "Business"),
+            TextSnippetEntity(2L, "/np", "Namaste", "नमस्ते!", "Nepali"),
+            TextSnippetEntity(3L, "/code", "Composable", "@Composable fun Box()", "Coding")
+        )
+        assertEquals(listOf("Business", "Nepali", "Personal", "Coding", "Greeting"), SmartClipboardManager.SNIPPET_CATEGORIES)
+        assertEquals(listOf(1L), SmartClipboardManager.filterSnippets(snippets, category = "Business").map { it.id })
+        assertEquals(listOf(2L), SmartClipboardManager.filterSnippets(snippets, category = "Nepali").map { it.id })
+        assertEquals(listOf(3L), SmartClipboardManager.filterSnippets(snippets, category = "All", query = "Composable").map { it.id })
+    }
+
+    @Test
+    fun traditionalNepaliLayoutHasAuthenticRemingtonDualGlyphsAndQuickMatras() {
+        val rows = KeyboardLayouts.getRows(
+            language = InputLanguageMode.TRADITIONAL_NEPALI,
+            layer = KeyboardLayer.ALPHA,
+            useNepaliDigits = true,
+            splitTablet = false
+        )
+        assertEquals(4, rows.size)
+        val allKeys = rows.flatten()
+        val charKeys = allKeys.filter { it.type == com.example.ime.KeyType.CHAR }
+        assertTrue(charKeys.isNotEmpty())
+        assertTrue(charKeys.all { !it.subLabel.isNullOrBlank() })
+
+        val kaKey = charKeys.first { it.label == "क" }
+        assertEquals("ख", kaKey.shiftLabel)
+        assertEquals("ख", kaKey.subLabel)
+        assertTrue(kaKey.alternates.contains("क्ष"))
+
+        val halantaKey = charKeys.first { it.label == "्" }
+        assertEquals("क्ष", halantaKey.shiftLabel)
+        assertTrue(halantaKey.alternates.containsAll(listOf("क्ष", "त्र", "ज्ञ")))
+
+        assertTrue(TraditionalQuickMatraItems.containsAll(listOf("्", "ा", "ि", "ी", "क्ष", "त्र", "ज्ञ", "।")))
     }
 
     private fun com.example.engine.handwriting.InkCandidate.isNepaliCandidate(): Boolean =

@@ -3,8 +3,10 @@ package com.example
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -47,8 +49,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.example.core.security.configureAppCheck
 import com.example.ui.MindSparQViewModel
+import com.google.android.play.core.install.InstallStateUpdatedListener
+import com.google.android.play.core.install.model.InstallStatus
+import com.google.android.play.core.install.model.UpdateAvailability
+import kotlinx.coroutines.launch
 import com.example.ui.screens.AccessibilityEmojiScreen
 import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AiProvidersScreen
@@ -122,16 +130,59 @@ fun MindSparQAppRoot(
     val imeStatus by viewModel.imeStatus.collectAsState()
     val clips by viewModel.clips.collectAsState()
     val snippets by viewModel.snippets.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val inAppUpdateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
+        val updateManager = viewModel.container.updateCoordinator.appUpdateManager
+        val installListener = InstallStateUpdatedListener { state ->
+            if (state.installStatus() == InstallStatus.DOWNLOADED) {
+                viewModel.setUpdateDownloadedReady(true)
+            }
+        }
+        runCatching { updateManager.registerListener(installListener) }
+
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshImeStatus()
+                updateManager.appUpdateInfo.addOnSuccessListener { info ->
+                    if (info.installStatus() == InstallStatus.DOWNLOADED) {
+                        viewModel.setUpdateDownloadedReady(true)
+                    } else if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
+                        scope.launch {
+                            viewModel.container.updateCoordinator.tryLaunchPlayInAppUpdate(
+                                launcher = inAppUpdateLauncher,
+                                preferImmediateIfHighPriority = true
+                            )
+                        }
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { updateManager.unregisterListener(installListener) }
+        }
+    }
+
+    val handleTriggerUpdate: () -> Unit = {
+        val updateCoordinator = viewModel.container.updateCoordinator
+        if (viewModel.updateDownloadedReady.value) {
+            runCatching { updateCoordinator.appUpdateManager.completeUpdate() }
+        } else {
+            scope.launch {
+                val launchedPlayFlow = updateCoordinator.tryLaunchPlayInAppUpdate(inAppUpdateLauncher)
+                if (!launchedPlayFlow) {
+                    updateCoordinator.openStoreListing(context, config.updateStoreUrl)
+                }
+            }
+        }
     }
 
     var userRequestedWelcome by remember { mutableStateOf(false) }
@@ -243,7 +294,8 @@ fun MindSparQAppRoot(
                                 viewModel = viewModel,
                                 config = config,
                                 imeStatus = imeStatus,
-                                onNavigate = navigateTo
+                                onNavigate = navigateTo,
+                                onTriggerUpdate = handleTriggerUpdate
                             )
                         }
                         composable(AppRoutes.CUSTOMIZE_HUB) {
@@ -352,7 +404,8 @@ fun MindSparQAppRoot(
                         composable(AppRoutes.BACKUP_ABOUT) {
                             BackupAboutScreen(
                                 viewModel = viewModel,
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onTriggerUpdate = handleTriggerUpdate
                             )
                         }
                     }

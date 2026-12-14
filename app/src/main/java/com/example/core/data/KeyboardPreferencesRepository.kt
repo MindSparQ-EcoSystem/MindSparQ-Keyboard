@@ -144,15 +144,19 @@ data class KeyboardConfigState(
     val horizontalMarginDp: Float = 0f,
     val keyHeightDp: Float = 54f,
     val keySpacingDp: Float = 2.5f,
+    val verticalSpacingDp: Float = 4f,
+    val keyWidthScale: Float = 1.0f,
     val keyRadiusDp: Float = 7f,
     val keyboardRadiusDp: Float = 12f,
     val toolbarHeightDp: Float = 48f,
     val toolbarIconSizeDp: Float = 20f,
+    val actionIconSizeDp: Float = 21f,
     val panelExtraHeightDp: Float = 0f,
     // Typography & visuals
     val fontChoice: FontChoice = FontChoice.NOTO_SANS_DEVANAGARI,
     val fancyFontStyle: FancyFontStyle = FancyFontStyle.NORMAL,
     val keyFontSizeSp: Float = 23f,
+    val subLabelFontSizeSp: Float = 9f,
     val aiOutputFontSizeSp: Float = 17f,
     val boldKeyLabels: Boolean = true,
     val themePreset: ThemePresetId = ThemePresetId.PROFESSIONAL_TEAL,
@@ -194,7 +198,16 @@ data class KeyboardConfigState(
     val handwritingGuideMode: String = "LINED",
     val handwritingScriptMode: String = "AUTO_MIXED",
     val defaultSkinTone: String = "",
-    val toolbarActionsCsv: String = "ai,voice,handwriting,emoji,fonts,clipboard,tune,translate,dict,settings"
+    val toolbarActionsCsv: String = "ai,voice,handwriting,emoji,fonts,clipboard,tune,translate,dict,settings",
+    // Automatic 24-hour network-aware app update checker
+    val autoUpdateCheckEnabled: Boolean = true,
+    val lastUpdateCheckAtMs: Long = 0L,
+    val lastUpdateStatus: String = "Auto-checks every 24h when internet is available",
+    val updateAvailable: Boolean = false,
+    val availableVersionName: String = "",
+    val availableVersionCode: Int = 0,
+    val updateStoreUrl: String = "",
+    val updateReleaseNotes: String = ""
 ) {
     val enabledToolbarActions: List<ToolbarActionId>
         get() {
@@ -232,14 +245,18 @@ class KeyboardPreferencesRepository(private val context: Context) {
         val H_MARGIN_DP = floatPreferencesKey("h_margin_dp")
         val KEY_HEIGHT_DP = floatPreferencesKey("key_height_dp")
         val KEY_SPACING_DP = floatPreferencesKey("key_spacing_dp")
+        val VERTICAL_SPACING_DP = floatPreferencesKey("vertical_spacing_dp")
+        val KEY_WIDTH_SCALE = floatPreferencesKey("key_width_scale")
         val KEY_RADIUS_DP = floatPreferencesKey("key_radius_dp")
         val KB_RADIUS_DP = floatPreferencesKey("kb_radius_dp")
         val TOOLBAR_HEIGHT_DP = floatPreferencesKey("toolbar_height_dp")
         val TOOLBAR_ICON_SIZE_DP = floatPreferencesKey("toolbar_icon_size_dp")
+        val ACTION_ICON_SIZE_DP = floatPreferencesKey("action_icon_size_dp")
         val PANEL_EXTRA_HEIGHT_DP = floatPreferencesKey("panel_extra_height_dp")
         val FONT_CHOICE = stringPreferencesKey("font_choice")
         val FANCY_FONT_STYLE = stringPreferencesKey("fancy_font_style")
         val KEY_FONT_SIZE_SP = floatPreferencesKey("key_font_size_sp")
+        val SUB_LABEL_FONT_SIZE_SP = floatPreferencesKey("sub_label_font_size_sp")
         val AI_OUTPUT_FONT_SIZE_SP = floatPreferencesKey("ai_output_font_size_sp")
         val BOLD_KEY_LABELS = booleanPreferencesKey("bold_key_labels")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
@@ -280,6 +297,14 @@ class KeyboardPreferencesRepository(private val context: Context) {
         val HW_SCRIPT_MODE = stringPreferencesKey("hw_script_mode")
         val DEFAULT_SKIN_TONE = stringPreferencesKey("default_skin_tone")
         val TOOLBAR_ACTIONS_CSV = stringPreferencesKey("toolbar_actions_csv")
+        val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
+        val LAST_UPDATE_CHECK_AT_MS = longPreferencesKey("last_update_check_at_ms")
+        val LAST_UPDATE_STATUS = stringPreferencesKey("last_update_status")
+        val UPDATE_AVAILABLE = booleanPreferencesKey("update_available")
+        val AVAILABLE_VERSION_NAME = stringPreferencesKey("available_version_name")
+        val AVAILABLE_VERSION_CODE = intPreferencesKey("available_version_code")
+        val UPDATE_STORE_URL = stringPreferencesKey("update_store_url")
+        val UPDATE_RELEASE_NOTES = stringPreferencesKey("update_release_notes")
     }
 
     private fun decodeConfig(prefs: Preferences): KeyboardConfigState = KeyboardConfigState(
@@ -305,16 +330,20 @@ class KeyboardPreferencesRepository(private val context: Context) {
         horizontalMarginDp = prefs[Keys.H_MARGIN_DP] ?: 0f,
         keyHeightDp = prefs[Keys.KEY_HEIGHT_DP] ?: 54f,
         keySpacingDp = prefs[Keys.KEY_SPACING_DP] ?: 2.5f,
+        verticalSpacingDp = prefs[Keys.VERTICAL_SPACING_DP] ?: 4f,
+        keyWidthScale = prefs[Keys.KEY_WIDTH_SCALE] ?: 1.0f,
         keyRadiusDp = prefs[Keys.KEY_RADIUS_DP] ?: 7f,
         keyboardRadiusDp = prefs[Keys.KB_RADIUS_DP] ?: 12f,
         toolbarHeightDp = prefs[Keys.TOOLBAR_HEIGHT_DP] ?: 48f,
         toolbarIconSizeDp = prefs[Keys.TOOLBAR_ICON_SIZE_DP] ?: 20f,
+        actionIconSizeDp = prefs[Keys.ACTION_ICON_SIZE_DP] ?: 21f,
         panelExtraHeightDp = prefs[Keys.PANEL_EXTRA_HEIGHT_DP] ?: 0f,
         fontChoice = FontChoice.entries.find { it.id == prefs[Keys.FONT_CHOICE] }
             ?: FontChoice.NOTO_SANS_DEVANAGARI,
         fancyFontStyle = FancyFontStyle.entries.find { it.id == prefs[Keys.FANCY_FONT_STYLE] }
             ?: FancyFontStyle.NORMAL,
         keyFontSizeSp = prefs[Keys.KEY_FONT_SIZE_SP] ?: 23f,
+        subLabelFontSizeSp = prefs[Keys.SUB_LABEL_FONT_SIZE_SP] ?: 9f,
         aiOutputFontSizeSp = prefs[Keys.AI_OUTPUT_FONT_SIZE_SP] ?: 17f,
         boldKeyLabels = prefs[Keys.BOLD_KEY_LABELS] ?: true,
         themePreset = ThemePresetId.entries.find { it.id == prefs[Keys.THEME_PRESET] }
@@ -359,7 +388,16 @@ class KeyboardPreferencesRepository(private val context: Context) {
         handwritingScriptMode = prefs[Keys.HW_SCRIPT_MODE] ?: "AUTO_MIXED",
         defaultSkinTone = prefs[Keys.DEFAULT_SKIN_TONE] ?: "",
         toolbarActionsCsv = prefs[Keys.TOOLBAR_ACTIONS_CSV]
-            ?: "ai,voice,handwriting,emoji,fonts,clipboard,tune,translate,dict,settings"
+            ?: "ai,voice,handwriting,emoji,fonts,clipboard,tune,translate,dict,settings",
+        autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: true,
+        lastUpdateCheckAtMs = prefs[Keys.LAST_UPDATE_CHECK_AT_MS] ?: 0L,
+        lastUpdateStatus = prefs[Keys.LAST_UPDATE_STATUS]
+            ?: "Auto-checks every 24h when internet is available",
+        updateAvailable = prefs[Keys.UPDATE_AVAILABLE] ?: false,
+        availableVersionName = prefs[Keys.AVAILABLE_VERSION_NAME] ?: "",
+        availableVersionCode = prefs[Keys.AVAILABLE_VERSION_CODE] ?: 0,
+        updateStoreUrl = prefs[Keys.UPDATE_STORE_URL] ?: "",
+        updateReleaseNotes = prefs[Keys.UPDATE_RELEASE_NOTES] ?: ""
     )
 
     val configFlow: Flow<KeyboardConfigState> = context.keyboardDataStore.data.map { decodeConfig(it) }
@@ -387,14 +425,18 @@ class KeyboardPreferencesRepository(private val context: Context) {
             prefs[Keys.H_MARGIN_DP] = next.horizontalMarginDp.coerceIn(0f, 24f)
             prefs[Keys.KEY_HEIGHT_DP] = next.keyHeightDp.coerceIn(34f, 76f)
             prefs[Keys.KEY_SPACING_DP] = next.keySpacingDp.coerceIn(1f, 10f)
+            prefs[Keys.VERTICAL_SPACING_DP] = next.verticalSpacingDp.coerceIn(1f, 10f)
+            prefs[Keys.KEY_WIDTH_SCALE] = next.keyWidthScale.coerceIn(0.78f, 1.18f)
             prefs[Keys.KEY_RADIUS_DP] = next.keyRadiusDp.coerceIn(0f, 20f)
             prefs[Keys.KB_RADIUS_DP] = next.keyboardRadiusDp.coerceIn(0f, 28f)
             prefs[Keys.TOOLBAR_HEIGHT_DP] = next.toolbarHeightDp.coerceIn(36f, 68f)
             prefs[Keys.TOOLBAR_ICON_SIZE_DP] = next.toolbarIconSizeDp.coerceIn(16f, 28f)
+            prefs[Keys.ACTION_ICON_SIZE_DP] = next.actionIconSizeDp.coerceIn(16f, 30f)
             prefs[Keys.PANEL_EXTRA_HEIGHT_DP] = next.panelExtraHeightDp.coerceIn(-40f, 120f)
             prefs[Keys.FONT_CHOICE] = next.fontChoice.id
             prefs[Keys.FANCY_FONT_STYLE] = next.fancyFontStyle.id
             prefs[Keys.KEY_FONT_SIZE_SP] = next.keyFontSizeSp.coerceIn(13f, 34f)
+            prefs[Keys.SUB_LABEL_FONT_SIZE_SP] = next.subLabelFontSizeSp.coerceIn(7f, 14f)
             prefs[Keys.AI_OUTPUT_FONT_SIZE_SP] = next.aiOutputFontSizeSp.coerceIn(13f, 24f)
             prefs[Keys.BOLD_KEY_LABELS] = next.boldKeyLabels
             prefs[Keys.THEME_PRESET] = next.themePreset.id
@@ -435,6 +477,14 @@ class KeyboardPreferencesRepository(private val context: Context) {
             prefs[Keys.HW_SCRIPT_MODE] = next.handwritingScriptMode
             prefs[Keys.DEFAULT_SKIN_TONE] = next.defaultSkinTone
             prefs[Keys.TOOLBAR_ACTIONS_CSV] = next.toolbarActionsCsv
+            prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] = next.autoUpdateCheckEnabled
+            prefs[Keys.LAST_UPDATE_CHECK_AT_MS] = next.lastUpdateCheckAtMs
+            prefs[Keys.LAST_UPDATE_STATUS] = next.lastUpdateStatus
+            prefs[Keys.UPDATE_AVAILABLE] = next.updateAvailable
+            prefs[Keys.AVAILABLE_VERSION_NAME] = next.availableVersionName
+            prefs[Keys.AVAILABLE_VERSION_CODE] = next.availableVersionCode
+            prefs[Keys.UPDATE_STORE_URL] = next.updateStoreUrl
+            prefs[Keys.UPDATE_RELEASE_NOTES] = next.updateReleaseNotes
         }
     }
 
@@ -446,7 +496,15 @@ class KeyboardPreferencesRepository(private val context: Context) {
                 preferredAiProvider = current.preferredAiProvider,
                 preferredGeminiModel = current.preferredGeminiModel,
                 geminiByokModel = current.geminiByokModel,
-                openRouterModel = current.openRouterModel
+                openRouterModel = current.openRouterModel,
+                autoUpdateCheckEnabled = current.autoUpdateCheckEnabled,
+                lastUpdateCheckAtMs = current.lastUpdateCheckAtMs,
+                lastUpdateStatus = current.lastUpdateStatus,
+                updateAvailable = current.updateAvailable,
+                availableVersionName = current.availableVersionName,
+                availableVersionCode = current.availableVersionCode,
+                updateStoreUrl = current.updateStoreUrl,
+                updateReleaseNotes = current.updateReleaseNotes
             )
         }
     }

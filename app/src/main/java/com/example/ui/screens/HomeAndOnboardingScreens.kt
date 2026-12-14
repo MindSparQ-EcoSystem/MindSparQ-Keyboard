@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -513,12 +514,14 @@ fun HomeDashboardScreen(
     viewModel: MindSparQViewModel,
     config: KeyboardConfigState,
     imeStatus: ImeStatus,
-    onNavigate: (String) -> Unit
+    onNavigate: (String) -> Unit,
+    onTriggerUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val textFieldState by viewModel.previewBridge.textFieldValue.collectAsState()
     val voiceState by viewModel.voiceState.collectAsState()
     val hasAnyKey by viewModel.hasAnyUserApiKey.collectAsState()
+    val updateDownloadedReady by viewModel.updateDownloadedReady.collectAsState()
     var showEmbeddedKeyboard by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -644,6 +647,49 @@ fun HomeDashboardScreen(
                                         color = Color(0xFFBDF5EE),
                                         style = MaterialTheme.typography.labelLarge
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (config.updateAvailable || updateDownloadedReady) {
+                item {
+                    ElevatedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 680.dp),
+                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (updateDownloadedReady) "Update Downloaded & Ready" else "New MindSparQ Update Available",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = config.lastUpdateStatus,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = onTriggerUpdate,
+                                    modifier = Modifier.testTag("home_update_now_button")
+                                ) {
+                                    Text(if (updateDownloadedReady) "Restart & Install" else "Update Now")
+                                }
+                                FilledTonalButton(
+                                    onClick = { onNavigate(AppRoutes.BACKUP_ABOUT) },
+                                    modifier = Modifier.testTag("home_update_details_button")
+                                ) {
+                                    Text("Release & Dev Info")
                                 }
                             }
                         }
@@ -842,6 +888,24 @@ fun HomeDashboardScreen(
                             Modifier.weight(1f)
                         ) {
                             onNavigate(AppRoutes.ACCESSIBILITY_EMOJI)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        QuickModuleTile(
+                            Icons.Default.SystemUpdate,
+                            "Developer & Updates",
+                            "MindSparQ • Auto-Update 24h",
+                            Modifier.weight(1f).testTag("home_tile_developer_updates")
+                        ) {
+                            onNavigate(AppRoutes.BACKUP_ABOUT)
+                        }
+                        QuickModuleTile(
+                            Icons.Default.Security,
+                            "Privacy & Permissions",
+                            if (config.incognitoMode) "Incognito Active" else "Keystore Shield",
+                            Modifier.weight(1f).testTag("home_tile_privacy")
+                        ) {
+                            onNavigate(AppRoutes.PRIVACY_DASHBOARD)
                         }
                     }
                 }

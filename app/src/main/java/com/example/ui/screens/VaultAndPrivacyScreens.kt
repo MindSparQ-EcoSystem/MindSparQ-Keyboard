@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,29 +17,42 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,19 +75,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.R
+import com.example.core.data.DeveloperInfo
 import com.example.core.data.FontChoice
 import com.example.core.data.KeyboardConfigState
 import com.example.engine.ai.TonePreset
 import com.example.engine.ai.WritingAction
+import com.example.engine.clipboard.SmartClipboardManager
 import com.example.engine.nepali.NepaliUnicodeUtils
 import com.example.ui.AiUiState
 import com.example.ui.ImeStatus
 import com.example.ui.MindSparQViewModel
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun VaultPrivacyHubScreen(
@@ -112,9 +143,9 @@ fun VaultPrivacyHubScreen(
                 ) { onNavigate(AppRoutes.PRIVACY_DASHBOARD) }
 
                 QuickModuleTile(
-                    Icons.Default.Backup,
-                    "Backup, Pro Flags & Licenses",
-                    "Export/Import JSON • SIL OFL Font Credits",
+                    Icons.Default.SystemUpdate,
+                    "Developer Info, Updates & Backup",
+                    "MindSparQ • 24h Auto-Update • JSON Backup",
                     Modifier.fillMaxWidth().testTag("hub_backup_tile")
                 ) { onNavigate(AppRoutes.BACKUP_ABOUT) }
             }
@@ -142,13 +173,24 @@ fun ClipboardManagerScreen(
     var shortcutInput by remember { mutableStateOf("/greet") }
     var titleInput by remember { mutableStateOf("") }
     var contentInput by remember { mutableStateOf("") }
+    var snippetCategoryInput by remember { mutableStateOf("Business") }
+    var selectedSnippetCategory by remember { mutableStateOf("All") }
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
     val filteredClips = remember(clips, search, selectedCategory) {
-        clips.filter { item ->
-            (selectedCategory == "ALL" || item.category == selectedCategory) &&
-                (search.isBlank() || item.text.contains(search, ignoreCase = true))
-        }
+        SmartClipboardManager.filterAndSortClips(
+            clips = clips,
+            query = search,
+            category = selectedCategory
+        )
+    }
+
+    val filteredSnippets = remember(snippets, selectedSnippetCategory, search) {
+        SmartClipboardManager.filterSnippets(
+            snippets = snippets,
+            category = selectedSnippetCategory,
+            query = search
+        )
     }
 
     Scaffold(
@@ -191,11 +233,12 @@ fun ClipboardManagerScreen(
                                     modifier = Modifier.fillMaxWidth().testTag("clipboard_search_input")
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("ALL", "TEXT", "URL", "EMAIL", "PHONE", "CODE").forEach { cat ->
+                                    SmartClipboardManager.CLIP_FILTER_CATEGORIES.forEach { cat ->
                                         FilterChip(
                                             selected = selectedCategory == cat,
                                             onClick = { selectedCategory = cat },
-                                            label = { Text(cat) }
+                                            label = { Text(cat) },
+                                            modifier = Modifier.testTag("vault_clip_filter_$cat")
                                         )
                                     }
                                 }
@@ -366,9 +409,20 @@ fun ClipboardManagerScreen(
                                     minLines = 2,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                Text("Category", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SmartClipboardManager.SNIPPET_CATEGORIES.forEach { cat ->
+                                        FilterChip(
+                                            selected = snippetCategoryInput == cat,
+                                            onClick = { snippetCategoryInput = cat },
+                                            label = { Text(cat) },
+                                            modifier = Modifier.testTag("vault_snippet_create_cat_$cat")
+                                        )
+                                    }
+                                }
                                 Button(onClick = {
                                     if (shortcutInput.isNotBlank() && contentInput.isNotBlank()) {
-                                        viewModel.upsertSnippet(shortcutInput, titleInput, contentInput, "Personal")
+                                        viewModel.upsertSnippet(shortcutInput, titleInput, contentInput, snippetCategoryInput)
                                         shortcutInput = "/"
                                         titleInput = ""
                                         contentInput = ""
@@ -380,12 +434,39 @@ fun ClipboardManagerScreen(
                         }
                     }
 
-                    items(snippets, key = { it.id }) { snippet ->
+                    item {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Filter Snippets by Category", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    (listOf("All") + SmartClipboardManager.SNIPPET_CATEGORIES).forEach { cat ->
+                                        FilterChip(
+                                            selected = selectedSnippetCategory == cat,
+                                            onClick = { selectedSnippetCategory = cat },
+                                            label = { Text(cat) },
+                                            modifier = Modifier.testTag("vault_snippet_filter_$cat")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(filteredSnippets, key = { it.id }) { snippet ->
                         val resolved = viewModel.container.clipboardManager.resolveTemplateVariables(snippet.content)
                         ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${snippet.shortcut} — ${snippet.title}", fontWeight = FontWeight.Bold)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                            Text(
+                                                text = snippet.category,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Text("${snippet.shortcut} — ${snippet.title}", fontWeight = FontWeight.Bold)
+                                    }
                                     IconButton(onClick = { viewModel.deleteSnippet(snippet.id) }) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete snippet")
                                     }
@@ -569,21 +650,36 @@ private fun PrivacySwitchRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BackupAboutScreen(
     viewModel: MindSparQViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onTriggerUpdate: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val config by viewModel.config.collectAsState()
     val featureFlags by viewModel.featureFlags.collectAsState()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
+    val updateDownloadedReady by viewModel.updateDownloadedReady.collectAsState()
     var exportedJson by remember { mutableStateOf("") }
     var importJson by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf<String?>(null) }
+    var developerActionNotice by remember { mutableStateOf<String?>(null) }
+
+    val formattedLastCheck = remember(config.lastUpdateCheckAtMs) {
+        if (config.lastUpdateCheckAtMs <= 0L) {
+            "Pending first online check"
+        } else {
+            val fmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+            fmt.format(Date(config.lastUpdateCheckAtMs))
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Backup, Feature Flags & Licenses") },
+                title = { Text("Developer, Updates & Backup") },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("backup_back_button")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -597,9 +693,358 @@ fun BackupAboutScreen(
                 .fillMaxSize()
                 .padding(inner),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // 1. Automatic 24-Hour Network-Aware App Update Card
+            item {
+                ElevatedCard(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.SystemUpdate,
+                                    contentDescription = "App Updates",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column {
+                                    Text("App Auto-Update (24h Online)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (config.updateAvailable || updateDownloadedReady) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                }
+                            ) {
+                                Text(
+                                    text = if (config.updateAvailable || updateDownloadedReady) "Update Ready" else "Latest",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        PrivacySwitchRow(
+                            title = "Auto-Check Every 24 Hours",
+                            subtitle = "Automatically searches for new releases once every 24h when internet is available",
+                            checked = config.autoUpdateCheckEnabled,
+                            tag = "auto_update_switch"
+                        ) { enabled ->
+                            viewModel.toggleAutoUpdateCheck(enabled)
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = config.lastUpdateStatus,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Last checked: $formattedLastCheck",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (config.updateReleaseNotes.isNotBlank()) {
+                                    Text(
+                                        text = config.updateReleaseNotes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FilledTonalButton(
+                                onClick = { viewModel.checkForAppUpdatesNow() },
+                                enabled = !isCheckingUpdate,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("check_updates_now_button")
+                            ) {
+                                if (isCheckingUpdate) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Text(" Checking...")
+                                } else {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(" Check Now")
+                                }
+                            }
+                            if (config.updateAvailable || updateDownloadedReady) {
+                                Button(
+                                    onClick = onTriggerUpdate,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("install_update_now_button")
+                                ) {
+                                    Text(if (updateDownloadedReady) "Restart & Install" else "Update Now")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Developed & Supported By — MindSparQ Education and Technology
+            item {
+                ElevatedCard(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0xFF063A3D), Color(0xFF0E2A3F))
+                                    )
+                                )
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_mindsparq_logo),
+                                    contentDescription = "MindSparQ Developer Emblem",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Developed & Supported By",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFFBDF5EE)
+                                    )
+                                    Text(
+                                        text = DeveloperInfo.ORGANIZATION,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = DeveloperInfo.TAGLINE,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontStyle = FontStyle.Italic,
+                                        color = Color(0xFFD3F2EF)
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.Person, contentDescription = "Founder", tint = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = "Founder: ${DeveloperInfo.FOUNDER}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.LocationOn, contentDescription = "Location", tint = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = DeveloperInfo.LOCATION,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Text(
+                                text = DeveloperInfo.BIO,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            HorizontalDivider()
+
+                            Text("Our Services", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                DeveloperInfo.SERVICES.forEach { service ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(service, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider()
+
+                            Text("Payment & Support", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("eSewa: ${DeveloperInfo.ESEWA_NUMBER}", fontWeight = FontWeight.SemiBold)
+                                    Text("Call / WhatsApp: ${DeveloperInfo.PHONE_DISPLAY}", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Email: ${DeveloperInfo.EMAIL}", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Website: ${DeveloperInfo.WEBSITE_URL}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        viewModel.container.clipboardManager.copyToSystemClipboard(DeveloperInfo.ESEWA_NUMBER)
+                                        developerActionNotice = "Copied eSewa ID: ${DeveloperInfo.ESEWA_NUMBER}"
+                                    },
+                                    modifier = Modifier.testTag("dev_copy_esewa_button")
+                                ) {
+                                    Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Copy eSewa")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_DIAL, Uri.parse(DeveloperInfo.PHONE_DIAL_URI)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            )
+                                        }.onFailure {
+                                            developerActionNotice = "Dialer unavailable on this device."
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("dev_call_button")
+                                ) {
+                                    Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Call")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(DeveloperInfo.WHATSAPP_URL)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            )
+                                        }.onFailure {
+                                            developerActionNotice = "No browser/WhatsApp handler found."
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("dev_whatsapp_button")
+                                ) {
+                                    Icon(Icons.Default.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" WhatsApp")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${DeveloperInfo.EMAIL}")).apply {
+                                                    putExtra(Intent.EXTRA_SUBJECT, "MindSparQ AI Keyboard Support")
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            )
+                                        }.onFailure {
+                                            viewModel.container.clipboardManager.copyToSystemClipboard(DeveloperInfo.EMAIL)
+                                            developerActionNotice = "Copied email: ${DeveloperInfo.EMAIL}"
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("dev_email_button")
+                                ) {
+                                    Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Email")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(DeveloperInfo.WEBSITE_URL)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            )
+                                        }.onFailure {
+                                            developerActionNotice = "No browser found to open website."
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("dev_website_button")
+                                ) {
+                                    Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Website")
+                                }
+                            }
+
+                            developerActionNotice?.let { notice ->
+                                Text(
+                                    text = notice,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            Text(
+                                text = DeveloperInfo.CONTACT_NOTE,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = DeveloperInfo.MOTTO,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Settings Backup & Restore (JSON)
             item {
                 ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

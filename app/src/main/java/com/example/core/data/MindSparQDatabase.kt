@@ -69,7 +69,7 @@ abstract class MindSparQDatabase : RoomDatabase() {
                 super.onOpen(db)
                 runCatching {
                     db.execSQL("DELETE FROM ai_providers WHERE providerId = 'GEMINI_AI_LOGIC'")
-                    db.execSQL("DELETE FROM ai_models WHERE providerId = 'GEMINI_AI_LOGIC'")
+                    db.execSQL("DELETE FROM ai_models_cache WHERE providerId = 'GEMINI_AI_LOGIC'")
                 }
                 CoroutineScope(Dispatchers.IO).launch {
                     runCatching {

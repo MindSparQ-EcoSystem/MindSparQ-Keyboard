@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.core.data.KeyboardPreferencesRepository
 import com.example.core.data.MindSparQDatabase
 import com.example.core.security.KeystoreCryptoManager
+import com.example.core.update.AppUpdateCoordinator
 import com.example.engine.ai.AiGateway
 import com.example.engine.ai.OpenRouterClient
 import com.example.engine.clipboard.SmartClipboardManager
@@ -18,6 +19,9 @@ class AppContainer private constructor(context: Context) {
     val preferences: KeyboardPreferencesRepository by lazy { KeyboardPreferencesRepository(appContext) }
     val cryptoManager: KeystoreCryptoManager by lazy { KeystoreCryptoManager(appContext) }
     val soundEngine: KeyboardSoundEngine by lazy { KeyboardSoundEngine(appContext) }
+    val updateCoordinator: AppUpdateCoordinator by lazy {
+        AppUpdateCoordinator(appContext = appContext, preferences = preferences)
+    }
     val dictionaryEngine: NepaliDictionaryEngine by lazy {
         NepaliDictionaryEngine(database.personalDictionaryDao())
     }

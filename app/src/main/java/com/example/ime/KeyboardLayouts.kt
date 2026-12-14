@@ -193,37 +193,37 @@ object KeyboardLayouts {
 
     private fun traditionalNepaliLayout(): List<List<KeySpec>> = listOf(
         listOf(
-            KeySpec("ट", "ट", "ठ", "ठ", alternates = listOf("ठ")),
-            KeySpec("औ", "औ", "ौ", "ौ", alternates = listOf("ौ")),
-            KeySpec("ए", "ए", "े", "े", alternates = listOf("े", "ै")),
-            KeySpec("र", "र", "ृ", "ृ", alternates = listOf("ृ", "ऋ")),
-            KeySpec("त", "त", "थ", "थ", alternates = listOf("थ", "त्र")),
-            KeySpec("य", "य", "ै", "ै", alternates = listOf("ऐ")),
-            KeySpec("उ", "उ", "ु", "ु", alternates = listOf("ु", "ू", "ऊ")),
-            KeySpec("इ", "इ", "ि", "ि", alternates = listOf("ि", "ी", "ई")),
-            KeySpec("ओ", "ओ", "ो", "ो", alternates = listOf("ो")),
-            KeySpec("प", "प", "फ", "फ", alternates = listOf("फ"))
+            KeySpec("ट", "ट", "ठ", "ठ", subLabel = "ठ", alternates = listOf("ठ", "ट्ट")),
+            KeySpec("ौ", "ौ", "औ", "औ", subLabel = "औ", alternates = listOf("औ")),
+            KeySpec("े", "े", "ए", "ए", subLabel = "ए", alternates = listOf("ए", "ै", "ऐ")),
+            KeySpec("र", "र", "ृ", "ृ", subLabel = "ृ", alternates = listOf("ृ", "ऋ", "र्")),
+            KeySpec("त", "त", "थ", "थ", subLabel = "थ", alternates = listOf("थ", "त्र", "त्त")),
+            KeySpec("य", "य", "ऐ", "ऐ", subLabel = "ऐ", alternates = listOf("ऐ", "ै")),
+            KeySpec("ु", "ु", "ऊ", "ऊ", subLabel = "ऊ", alternates = listOf("ऊ", "ू", "उ")),
+            KeySpec("ि", "ि", "ई", "ई", subLabel = "ई", alternates = listOf("ई", "ी", "इ")),
+            KeySpec("ो", "ो", "ओ", "ओ", subLabel = "ओ", alternates = listOf("ओ", "औ")),
+            KeySpec("प", "प", "फ", "फ", subLabel = "फ", alternates = listOf("फ", "प्र"))
         ),
         listOf(
-            KeySpec("अ", "अ", "आ", "आ", alternates = listOf("आ", "ा")),
-            KeySpec("स", "स", "श", "श", alternates = listOf("श", "ष")),
-            KeySpec("द", "द", "ध", "ध", alternates = listOf("ध", "ड", "ढ")),
-            KeySpec("फ", "फ", "ङ", "ङ", alternates = listOf("ङ")),
-            KeySpec("ग", "ग", "घ", "घ", alternates = listOf("घ")),
-            KeySpec("ह", "ह", "ः", "ः", alternates = listOf("ः")),
-            KeySpec("ज", "ज", "झ", "झ", alternates = listOf("झ", "ज्ञ")),
-            KeySpec("क", "क", "ख", "ख", alternates = listOf("ख", "क्ष")),
-            KeySpec("ल", "ल", "ँ", "ँ", alternates = listOf("ँ", "ं"))
+            KeySpec("ा", "ा", "आ", "आ", subLabel = "आ", alternates = listOf("आ", "अ")),
+            KeySpec("स", "स", "श", "श", subLabel = "श", alternates = listOf("श", "ष", "श्र")),
+            KeySpec("द", "द", "ध", "ध", subLabel = "ध", alternates = listOf("ध", "ड", "ढ", "द्व")),
+            KeySpec("उ", "उ", "ङ", "ङ", subLabel = "ङ", alternates = listOf("ङ", "ऊ")),
+            KeySpec("ग", "ग", "घ", "घ", subLabel = "घ", alternates = listOf("घ", "ज्ञ")),
+            KeySpec("ह", "ह", "ः", "ः", subLabel = "ः", alternates = listOf("ः", "हृ", "ह्य")),
+            KeySpec("ज", "ज", "झ", "झ", subLabel = "झ", alternates = listOf("झ", "ज्ञ")),
+            KeySpec("क", "क", "ख", "ख", subLabel = "ख", alternates = listOf("ख", "क्ष", "क्र")),
+            KeySpec("ल", "ल", "ँ", "ँ", subLabel = "ँ", alternates = listOf("ँ", "ं", "ळ"))
         ),
         listOf(
             KeySpec("⇧", weight = 1.22f, type = KeyType.SHIFT),
-            KeySpec("ड", "ड", "ढ", "ढ", alternates = listOf("ढ")),
-            KeySpec("्", "्", "क्ष", "क्ष", alternates = listOf("क्ष", "त्र", "ज्ञ")),
-            KeySpec("च", "च", "छ", "छ", alternates = listOf("छ")),
-            KeySpec("व", "व", "भ", "भ", alternates = listOf("भ")),
-            KeySpec("ब", "ब", "भ", "भ", alternates = listOf("भ")),
-            KeySpec("न", "न", "ण", "ण", alternates = listOf("ण", "ञ")),
-            KeySpec("म", "म", "ं", "ं", alternates = listOf("ं", "ँ")),
+            KeySpec("ड", "ड", "ढ", "ढ", subLabel = "ढ", alternates = listOf("ढ")),
+            KeySpec("्", "्", "क्ष", "क्ष", subLabel = "क्ष", alternates = listOf("क्ष", "त्र", "ज्ञ", "श्र")),
+            KeySpec("च", "च", "छ", "छ", subLabel = "छ", alternates = listOf("छ")),
+            KeySpec("व", "व", "अ", "अ", subLabel = "अ", alternates = listOf("अ", "आ")),
+            KeySpec("ब", "ब", "भ", "भ", subLabel = "भ", alternates = listOf("भ")),
+            KeySpec("न", "न", "ण", "ण", subLabel = "ण", alternates = listOf("ण", "ञ")),
+            KeySpec("म", "म", "ं", "ं", subLabel = "ं", alternates = listOf("ं", "ँ")),
             KeySpec("⌫", weight = 1.22f, type = KeyType.BACKSPACE)
         ),
         bottomRow(langLabel = "ने·पर", isNepali = true)

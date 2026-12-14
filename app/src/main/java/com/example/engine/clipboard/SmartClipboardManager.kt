@@ -49,7 +49,10 @@ class SmartClipboardManager(
                 createdAt = entity.createdAt,
                 expiresAt = entity.expiresAt
             )
-        }
+        }.sortedWith(
+            compareByDescending<DecryptedClipItem> { it.isPinned }
+                .thenByDescending { it.createdAt }
+        )
     }
 
     val snippetsFlow: Flow<List<TextSnippetEntity>> = snippetDao.observeAll()
@@ -146,6 +149,7 @@ class SmartClipboardManager(
 
     suspend fun upsertSnippet(shortcut: String, title: String, content: String, category: String) {
         val normalizedShortcut = if (shortcut.startsWith("/")) shortcut.trim() else "/${shortcut.trim()}"
+        val normalizedCategory = category.trim().ifEmpty { "Personal" }
         val existing = snippetDao.findByShortcut(normalizedShortcut)
         snippetDao.upsert(
             TextSnippetEntity(
@@ -153,7 +157,7 @@ class SmartClipboardManager(
                 shortcut = normalizedShortcut,
                 title = title.trim().ifEmpty { normalizedShortcut },
                 content = content,
-                category = category
+                category = normalizedCategory
             )
         )
     }
@@ -184,5 +188,61 @@ class SmartClipboardManager(
     private fun sha256(value: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        val CLIP_FILTER_CATEGORIES: List<String> = listOf(
+            "ALL", "PINNED", "TEXT", "URL", "EMAIL", "PHONE", "CODE"
+        )
+
+        val SNIPPET_CATEGORIES: List<String> = listOf(
+            "Business", "Nepali", "Personal", "Coding", "Greeting"
+        )
+
+        fun filterAndSortClips(
+            clips: List<DecryptedClipItem>,
+            query: String = "",
+            category: String = "ALL"
+        ): List<DecryptedClipItem> {
+            val cleanQuery = query.trim()
+            return clips
+                .asSequence()
+                .filter { item ->
+                    when (category) {
+                        "ALL" -> true
+                        "PINNED" -> item.isPinned
+                        else -> item.category.equals(category, ignoreCase = true)
+                    }
+                }
+                .filter { item ->
+                    cleanQuery.isEmpty() || item.text.contains(cleanQuery, ignoreCase = true)
+                }
+                .sortedWith(
+                    compareByDescending<DecryptedClipItem> { it.isPinned }
+                        .thenByDescending { it.createdAt }
+                )
+                .toList()
+        }
+
+        fun filterSnippets(
+            snippets: List<TextSnippetEntity>,
+            category: String = "All",
+            query: String = ""
+        ): List<TextSnippetEntity> {
+            val cleanQuery = query.trim()
+            return snippets
+                .asSequence()
+                .filter { snippet ->
+                    category.equals("All", ignoreCase = true) ||
+                        snippet.category.equals(category, ignoreCase = true)
+                }
+                .filter { snippet ->
+                    cleanQuery.isEmpty() ||
+                        snippet.shortcut.contains(cleanQuery, ignoreCase = true) ||
+                        snippet.title.contains(cleanQuery, ignoreCase = true) ||
+                        snippet.content.contains(cleanQuery, ignoreCase = true)
+                }
+                .toList()
+        }
     }
 }

@@ -123,7 +123,8 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -294,7 +295,18 @@ fun MindSparQKeyboardSurface(
         swipeVisited.clear()
     }
 
-    LaunchedEffect(layer, config.activeLanguage, config.keyboardWidthPercent, config.splitTabletLayout) {
+    LaunchedEffect(
+        layer,
+        config.activeLanguage,
+        config.keyboardWidthPercent,
+        config.splitTabletLayout,
+        config.keyHeightDp,
+        config.keyboardHeightDp,
+        config.keySpacingDp,
+        config.verticalSpacingDp,
+        config.keyWidthScale,
+        config.showNumberRow
+    ) {
         keyBounds.clear()
     }
 
@@ -519,10 +531,37 @@ fun MindSparQKeyboardSurface(
             .background(Color.Transparent),
         contentAlignment = containerAlignment
     ) {
-        val boardWidth = maxWidth * effectiveWidthFraction
+        val numberRowPreview = if (config.showNumberRow && layer == KeyboardLayer.ALPHA) {
+            KeyboardLayouts.numberRow(
+                nepaliDigits = config.useNepaliNumeralsInDevanagari &&
+                    (config.activeLanguage == InputLanguageMode.DEVANAGARI_UNICODE ||
+                        config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI)
+            )
+        } else null
+        val rowsPreview = remember(layer, config.activeLanguage, config.useNepaliNumeralsInDevanagari, config.splitTabletLayout) {
+            KeyboardLayouts.getRows(
+                language = config.activeLanguage,
+                layer = layer,
+                useNepaliDigits = config.useNepaliNumeralsInDevanagari,
+                splitTablet = config.splitTabletLayout
+            )
+        }
+        val activeRows = if (numberRowPreview != null) listOf(numberRowPreview) + rowsPreview else rowsPreview
+        val showTraditionalQuickBar = config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI &&
+            layer == KeyboardLayer.ALPHA &&
+            activePanel == KeyboardPanel.NONE
+        val geometry = remember(config, activeRows.size, maxWidth, showTraditionalQuickBar) {
+            KeyboardGeometryEngine.resolve(
+                config = config,
+                rowCount = activeRows.size,
+                availableWindowWidthDp = maxWidth.value,
+                extraQuickStripDp = if (showTraditionalQuickBar) 30f else 0f
+            )
+        }
+
         Surface(
             modifier = Modifier
-                .width(boardWidth)
+                .width(geometry.boardWidthDp.dp)
                 .padding(horizontal = config.horizontalMarginDp.dp)
                 .clip(RoundedCornerShape(topStart = config.keyboardRadiusDp.dp, topEnd = config.keyboardRadiusDp.dp))
                 .testTag("mindsparq_keyboard_surface"),
@@ -696,46 +735,58 @@ fun MindSparQKeyboardSurface(
                         )
                     }
 
-                    // 4. Core Key Grid
+                    // 4. Core Key Grid (Unified KeyboardGeometryEngine + Traditional Nepali Quick Bar)
                     if (activePanel == KeyboardPanel.NONE) {
-                        val numberRow = if (config.showNumberRow && layer == KeyboardLayer.ALPHA) {
-                            KeyboardLayouts.numberRow(
-                                nepaliDigits = config.useNepaliNumeralsInDevanagari &&
-                                    (config.activeLanguage == InputLanguageMode.DEVANAGARI_UNICODE ||
-                                        config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI)
-                            )
-                        } else null
-
-                        val rows = remember(layer, config.activeLanguage, config.useNepaliNumeralsInDevanagari, config.splitTabletLayout) {
-                            KeyboardLayouts.getRows(
-                                language = config.activeLanguage,
-                                layer = layer,
-                                useNepaliDigits = config.useNepaliNumeralsInDevanagari,
-                                splitTablet = config.splitTabletLayout
+                        if (showTraditionalQuickBar) {
+                            TraditionalNepaliQuickBar(
+                                isShifted = shiftState != ShiftState.OFF,
+                                accentColor = palette.accent,
+                                keyBgColor = palette.keyBackground,
+                                keyTextColor = palette.keyText,
+                                subTextColor = palette.keySubText,
+                                onToggleShift = {
+                                    triggerFeedback(isSpecial = true)
+                                    shiftState = when (shiftState) {
+                                        ShiftState.OFF -> ShiftState.ON
+                                        ShiftState.ON -> ShiftState.CAPS_LOCK
+                                        ShiftState.CAPS_LOCK -> ShiftState.OFF
+                                    }
+                                },
+                                onInsertGlyph = { glyph ->
+                                    triggerFeedback(isSpecial = false)
+                                    bridge.commitText(glyph)
+                                    if (shiftState == ShiftState.ON) shiftState = ShiftState.OFF
+                                }
                             )
                         }
 
-                        val allRows = if (numberRow != null) listOf(numberRow) + rows else rows
-                        val spacing = config.keySpacingDp.dp
-                        val rowHeight = if (numberRow != null) {
-                            ((config.keyboardHeightDp - config.toolbarHeightDp - 44f) / 5f).coerceIn(34f, config.keyHeightDp)
-                        } else {
-                            config.keyHeightDp
-                        }
+                        var gridCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        val hSpacing = geometry.horizontalSpacingDp.dp
+                        val vSpacing = geometry.verticalSpacingDp.dp
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = spacing, vertical = 3.dp)
+                                .padding(
+                                    horizontal = (hSpacing.value + geometry.rowSideInsetDp).dp,
+                                    vertical = 4.dp
+                                )
+                                .onGloballyPositioned { gridCoordinates = it }
                                 .then(
                                     if (config.swipeTypingEnabled && layer == KeyboardLayer.ALPHA && !isSensitiveField) {
-                                        Modifier.pointerInput(config.activeLanguage) {
+                                        Modifier.pointerInput(
+                                            config.activeLanguage,
+                                            layer,
+                                            config.showNumberRow,
+                                            config.keyboardWidthPercent,
+                                            config.keyWidthScale
+                                        ) {
                                             detectDragGestures(
                                                 onDragStart = { swipeVisited.clear() },
                                                 onDrag = { change, _ ->
                                                     val pos = change.position
                                                     val hit = keyBounds.entries.firstOrNull { it.value.contains(pos) }?.key
-                                                    if (hit != null && hit.length == 1 && hit[0].isLetter() && swipeVisited.lastOrNull() != hit) {
+                                                    if (hit != null && hit.length == 1 && Character.isLetter(hit[0].code) && swipeVisited.lastOrNull() != hit) {
                                                         swipeVisited.add(hit)
                                                     }
                                                 },
@@ -758,12 +809,12 @@ fun MindSparQKeyboardSurface(
                                         }
                                     } else Modifier
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(spacing)
+                            verticalArrangement = Arrangement.spacedBy(vSpacing)
                         ) {
-                            allRows.forEach { row ->
+                            activeRows.forEach { row ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing)
+                                    horizontalArrangement = Arrangement.spacedBy(hSpacing)
                                 ) {
                                     row.forEach { spec ->
                                         if (spec.type == KeyType.SPACER) {
@@ -775,12 +826,21 @@ fun MindSparQKeyboardSurface(
                                                 palette = palette,
                                                 keyFontFamily = keyFontFamily,
                                                 config = config,
-                                                heightDp = rowHeight,
+                                                geometry = geometry,
                                                 modifier = Modifier
                                                     .weight(spec.weight)
                                                     .onGloballyPositioned { coords ->
                                                         if (spec.type == KeyType.CHAR && spec.label.length == 1) {
-                                                            keyBounds[spec.label] = coords.boundsInRoot()
+                                                            val containerCoords = gridCoordinates
+                                                                ?: coords.parentLayoutCoordinates?.parentLayoutCoordinates
+                                                            val localBox = if (containerCoords != null && containerCoords.isAttached && coords.isAttached) {
+                                                                runCatching { containerCoords.localBoundingBoxOf(coords, clipBounds = false) }.getOrNull()
+                                                            } else null
+                                                            if (localBox != null) {
+                                                                keyBounds[spec.label] = localBox
+                                                            } else {
+                                                                keyBounds[spec.label] = coords.boundsInParent()
+                                                            }
                                                         }
                                                     },
                                                 onPressDown = {
@@ -1126,7 +1186,7 @@ private fun KeyboardKeyItem(
     palette: KeyboardPalette,
     keyFontFamily: androidx.compose.ui.text.font.FontFamily,
     config: KeyboardConfigState,
-    heightDp: Float,
+    geometry: ResolvedKeyboardGeometry,
     modifier: Modifier = Modifier,
     onPressDown: () -> Unit,
     onTap: () -> Unit,
@@ -1164,6 +1224,11 @@ private fun KeyboardKeyItem(
     } else {
         rawDisplay
     }
+    val activeSubLabel = when {
+        spec.type != KeyType.CHAR -> spec.subLabel
+        shiftState != ShiftState.OFF && spec.subLabel != null && spec.shiftLabel != spec.label -> spec.label
+        else -> spec.subLabel
+    }
     val shape = RoundedCornerShape(config.keyRadiusDp.dp)
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed && !config.reducedMotion) 0.94f else 1f,
@@ -1171,9 +1236,9 @@ private fun KeyboardKeyItem(
         label = "key_press_scale"
     )
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
-            .height(heightDp.dp)
+            .height(geometry.keyRowHeightDp.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -1294,16 +1359,18 @@ private fun KeyboardKeyItem(
                             text = displayText,
                             color = palette.accent,
                             fontFamily = keyFontFamily,
-                            fontSize = (config.keyFontSizeSp + 12f).coerceIn(28f, 42f).sp,
+                            fontSize = (geometry.alphabetFontSizeSp + 12f).coerceIn(26f, 42f).sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
-                        if (!spec.subLabel.isNullOrBlank()) {
+                        if (!activeSubLabel.isNullOrBlank()) {
                             Text(
-                                text = spec.subLabel,
-                                fontSize = 9.sp,
+                                text = activeSubLabel,
+                                fontSize = (geometry.subLabelFontSizeSp + 1f).coerceIn(9f, 13f).sp,
                                 color = palette.keySubText,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1311,52 +1378,67 @@ private fun KeyboardKeyItem(
             }
         }
 
+        val actionIconDp = geometry.actionIconSizeDp.dp
         when (spec.type) {
             KeyType.BACKSPACE -> Icon(
                 Icons.AutoMirrored.Filled.Backspace,
                 contentDescription = "Backspace",
                 tint = textColor,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(actionIconDp)
             )
             KeyType.ENTER -> Icon(
                 Icons.AutoMirrored.Filled.KeyboardReturn,
                 contentDescription = "Enter",
                 tint = textColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(actionIconDp)
             )
             KeyType.SHIFT -> Icon(
                 Icons.Default.KeyboardCapslock,
                 contentDescription = "Shift",
                 tint = textColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(actionIconDp)
             )
             KeyType.LANGUAGE_SWITCH -> Icon(
                 Icons.Default.Language,
                 contentDescription = "Switch Language",
                 tint = textColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size((geometry.actionIconSizeDp * 0.92f).coerceIn(15f, 26f).dp)
             )
             else -> {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (!spec.subLabel.isNullOrBlank()) {
+                val isActionText = spec.type == KeyType.SPACE || spec.type == KeyType.MODE_SYMBOLS || spec.type == KeyType.MODE_ALPHA
+                val baseFontSp = if (isActionText) geometry.actionLabelFontSizeSp else geometry.alphabetFontSizeSp
+                val fittedFontSp = when {
+                    !isActionText && displayText.length >= 2 -> (baseFontSp * 0.84f).coerceAtLeast(11.5f)
+                    !isActionText && maxWidth < 33.dp -> baseFontSp.coerceAtMost(maxWidth.value * 0.56f)
+                    isActionText && displayText.length >= 4 && maxWidth < 46.dp -> baseFontSp.coerceAtMost(11.5f)
+                    else -> baseFontSp
+                }
+
+                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp)) {
+                    if (!activeSubLabel.isNullOrBlank()) {
                         Text(
-                            text = spec.subLabel,
-                            fontSize = 8.sp,
-                            color = palette.keySubText.copy(alpha = 0.78f),
-                            lineHeight = 9.sp
+                            text = activeSubLabel,
+                            fontSize = geometry.subLabelFontSizeSp.sp,
+                            color = palette.keySubText.copy(alpha = 0.82f),
+                            lineHeight = (geometry.subLabelFontSizeSp + 1f).sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 1.5.dp, end = 2.dp)
                         )
                     }
                     Text(
                         text = displayText,
                         color = textColor,
                         fontFamily = keyFontFamily,
-                        fontSize = if (spec.type == KeyType.SPACE || spec.type == KeyType.MODE_SYMBOLS || spec.type == KeyType.MODE_ALPHA) {
-                            12.5.sp
-                        } else {
-                            config.keyFontSizeSp.sp
-                        },
+                        fontSize = fittedFontSp.sp,
                         fontWeight = if (config.boldKeyLabels) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(top = if (!activeSubLabel.isNullOrBlank()) 4.dp else 0.dp)
                     )
                 }
             }
@@ -1504,8 +1586,10 @@ private fun InlineKeyboardPanel(
             )
             KeyboardPanel.CLIPBOARD -> InlineClipboardPanel(
                 container = container,
+                config = config,
                 palette = palette,
                 bridge = bridge,
+                isInSystemIme = isInSystemIme,
                 onResizePanel = cyclePanelSize,
                 onClose = onClose
             )
@@ -2300,10 +2384,26 @@ private fun InlineQuickTunePanel(
                     valueText = "${config.keyHeightDp.roundToInt()} dp",
                     palette = palette,
                     onMinus = {
-                        scope.launch { container.preferences.update { it.copy(keyHeightDp = (it.keyHeightDp - 3f).coerceAtLeast(34f)) } }
+                        scope.launch {
+                            container.preferences.update { cur ->
+                                KeyboardGeometryEngine.applyKeyHeightChange(
+                                    current = cur,
+                                    newKeyHeightDp = cur.keyHeightDp - 3f,
+                                    activeRowCount = if (cur.showNumberRow) 5 else 4
+                                )
+                            }
+                        }
                     },
                     onPlus = {
-                        scope.launch { container.preferences.update { it.copy(keyHeightDp = (it.keyHeightDp + 3f).coerceAtMost(76f)) } }
+                        scope.launch {
+                            container.preferences.update { cur ->
+                                KeyboardGeometryEngine.applyKeyHeightChange(
+                                    current = cur,
+                                    newKeyHeightDp = cur.keyHeightDp + 3f,
+                                    activeRowCount = if (cur.showNumberRow) 5 else 4
+                                )
+                            }
+                        }
                     }
                 )
             }
@@ -2313,10 +2413,52 @@ private fun InlineQuickTunePanel(
                     valueText = "${config.keyboardHeightDp.roundToInt()} dp",
                     palette = palette,
                     onMinus = {
-                        scope.launch { container.preferences.update { it.copy(keyboardHeightDp = (it.keyboardHeightDp - 18f).coerceAtLeast(190f)) } }
+                        scope.launch {
+                            container.preferences.update { cur ->
+                                KeyboardGeometryEngine.applyKeyboardHeightChange(
+                                    current = cur,
+                                    newKeyboardHeightDp = cur.keyboardHeightDp - 18f,
+                                    activeRowCount = if (cur.showNumberRow) 5 else 4
+                                )
+                            }
+                        }
                     },
                     onPlus = {
-                        scope.launch { container.preferences.update { it.copy(keyboardHeightDp = (it.keyboardHeightDp + 18f).coerceAtMost(460f)) } }
+                        scope.launch {
+                            container.preferences.update { cur ->
+                                KeyboardGeometryEngine.applyKeyboardHeightChange(
+                                    current = cur,
+                                    newKeyboardHeightDp = cur.keyboardHeightDp + 18f,
+                                    activeRowCount = if (cur.showNumberRow) 5 else 4
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+            item {
+                StepperRow(
+                    label = "Key Width Scale",
+                    valueText = "${(config.keyWidthScale * 100).roundToInt()}%",
+                    palette = palette,
+                    onMinus = {
+                        scope.launch { container.preferences.update { it.copy(keyWidthScale = (it.keyWidthScale - 0.04f).coerceAtLeast(0.78f)) } }
+                    },
+                    onPlus = {
+                        scope.launch { container.preferences.update { it.copy(keyWidthScale = (it.keyWidthScale + 0.04f).coerceAtMost(1.18f)) } }
+                    }
+                )
+            }
+            item {
+                StepperRow(
+                    label = "Sub-Label Size",
+                    valueText = "${config.subLabelFontSizeSp.roundToInt()} sp",
+                    palette = palette,
+                    onMinus = {
+                        scope.launch { container.preferences.update { it.copy(subLabelFontSizeSp = (it.subLabelFontSizeSp - 1f).coerceAtLeast(7f)) } }
+                    },
+                    onPlus = {
+                        scope.launch { container.preferences.update { it.copy(subLabelFontSizeSp = (it.subLabelFontSizeSp + 1f).coerceAtMost(14f)) } }
                     }
                 )
             }
@@ -2472,95 +2614,6 @@ private fun StepperRow(
     }
 }
 
-@Composable
-private fun InlineClipboardPanel(
-    container: AppContainer,
-    palette: KeyboardPalette,
-    bridge: KeyboardActionBridge,
-    onResizePanel: () -> Unit,
-    onClose: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    var clips by remember { mutableStateOf<List<DecryptedClipItem>>(emptyList()) }
-    var snippets by remember { mutableStateOf<List<com.example.core.data.TextSnippetEntity>>(emptyList()) }
-    var showSnippets by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        container.clipboardManager.clipsFlow.collectLatest { clips = it }
-    }
-    LaunchedEffect(Unit) {
-        container.clipboardManager.snippetsFlow.collectLatest { snippets = it }
-    }
-
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        PanelBackHeader(title = "", palette = palette, onBack = onClose, onResizePanel = onResizePanel) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = !showSnippets, onClick = { showSnippets = false }, label = { Text("Clipboard (${clips.size})", fontSize = 11.sp) })
-                FilterChip(selected = showSnippets, onClick = { showSnippets = true }, label = { Text("Snippets (${snippets.size})", fontSize = 11.sp) })
-            }
-        }
-
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (!showSnippets) {
-                if (clips.isEmpty()) {
-                    item {
-                        Text(
-                            "No clipboard history yet. Copied text (excluding passwords/OTPs) appears here encrypted.",
-                            fontSize = 13.sp,
-                            color = palette.keySubText,
-                            modifier = Modifier.padding(8.dp)
-                        )
-                    }
-                } else {
-                    items(clips, key = { it.id }) { clip ->
-                        Surface(
-                            color = palette.keyBackground,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { bridge.commitText(clip.text) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(clip.category, fontSize = 10.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
-                                    Text(clip.text, fontSize = 13.sp, color = palette.keyText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                                IconButton(onClick = { scope.launch { container.clipboardManager.togglePin(clip) } }, modifier = Modifier.size(30.dp)) {
-                                    Icon(
-                                        Icons.Default.PushPin,
-                                        contentDescription = "Pin",
-                                        tint = if (clip.isPinned) palette.accent else palette.keySubText,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                items(snippets, key = { it.id }) { snip ->
-                    val resolved = container.clipboardManager.resolveTemplateVariables(snip.content)
-                    Surface(
-                        color = palette.keyBackground,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { bridge.commitText(resolved) }
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                            Text("${snip.shortcut} • ${snip.title}", fontSize = 11.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
-                            Text(resolved, fontSize = 13.sp, color = palette.keyText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun InlineVoicePanel(

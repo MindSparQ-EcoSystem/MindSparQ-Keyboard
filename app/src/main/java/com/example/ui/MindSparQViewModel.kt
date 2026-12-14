@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -116,6 +117,12 @@ class MindSparQViewModel(application: Application) : AndroidViewModel(applicatio
     )
     val hasAnyUserApiKey: StateFlow<Boolean> = _hasAnyUserApiKey.asStateFlow()
 
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateDownloadedReady = MutableStateFlow(false)
+    val updateDownloadedReady: StateFlow<Boolean> = _updateDownloadedReady.asStateFlow()
+
     private var activeAiJob: Job? = null
 
     init {
@@ -123,6 +130,13 @@ class MindSparQViewModel(application: Application) : AndroidViewModel(applicatio
         refreshApiKeyStates()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { container.clipboardManager.purgeExpired() }
+            runCatching {
+                val cfg = container.preferences.configFlow.first()
+                if (cfg.autoUpdateCheckEnabled) {
+                    container.updateCoordinator.schedulePeriodic24HourCheck()
+                    container.updateCoordinator.checkIfDueOnLaunchOrWorker()
+                }
+            }
         }
     }
 
@@ -159,6 +173,33 @@ class MindSparQViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateConfig(transform: (KeyboardConfigState) -> KeyboardConfigState) {
         viewModelScope.launch { container.preferences.update(transform) }
+    }
+
+    fun checkForAppUpdatesNow() {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            runCatching {
+                container.updateCoordinator.checkNow(manualTrigger = true)
+            }
+            _isCheckingUpdate.value = false
+        }
+    }
+
+    fun toggleAutoUpdateCheck(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferences.update { it.copy(autoUpdateCheckEnabled = enabled) }
+            if (enabled) {
+                container.updateCoordinator.schedulePeriodic24HourCheck()
+                checkForAppUpdatesNow()
+            } else {
+                container.updateCoordinator.cancelPeriodicCheck()
+            }
+        }
+    }
+
+    fun setUpdateDownloadedReady(ready: Boolean) {
+        _updateDownloadedReady.value = ready
     }
 
     fun resetCustomization() {

@@ -24,4 +24,11 @@
         android:imeSubtypeMode="keyboard"
         android:imeSubtypeExtraValue="layout=devanagari_unicode" />
 
+    <subtype
+        android:label="@string/subtype_nepali_traditional"
+        android:imeSubtypeLocale="ne_NP"
+        android:languageTag="ne-NP"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=traditional_nepali" />
+
 </input-method>

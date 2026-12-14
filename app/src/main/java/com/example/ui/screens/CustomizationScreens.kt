@@ -90,7 +90,9 @@ import com.example.engine.emoji.SkinTone
 import com.example.engine.nepali.FancyFontEngine
 import com.example.engine.nepali.NepaliUnicodeUtils
 import com.example.engine.nepali.RomanNepaliTransliterator
+import com.example.ime.KeyboardGeometryEngine
 import com.example.ime.MindSparQKeyboardSurface
+import com.example.ime.TraditionalNepaliLayoutPreviewCard
 import com.example.ui.MindSparQViewModel
 import com.example.ui.theme.fontFamilyForChoice
 import java.io.File
@@ -239,14 +241,28 @@ fun CustomizationStudioScreen(
                     ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Dimensions, Wide Keys & Container Sizing", style = MaterialTheme.typography.titleMedium)
+                            val studioRows = if (config.showNumberRow) 5 else 4
                             LabeledSlider("Keyboard Height", "${config.keyboardHeightDp.roundToInt()} dp", config.keyboardHeightDp, 190f..460f) { v ->
-                                viewModel.updateConfig { it.copy(keyboardHeightDp = v) }
+                                viewModel.updateConfig { cur ->
+                                    KeyboardGeometryEngine.applyKeyboardHeightChange(cur, v, studioRows)
+                                }
                             }
                             LabeledSlider("Key Height (C, D, E, F)", "${config.keyHeightDp.roundToInt()} dp", config.keyHeightDp, 34f..76f) { v ->
-                                viewModel.updateConfig { it.copy(keyHeightDp = v) }
+                                viewModel.updateConfig { cur ->
+                                    KeyboardGeometryEngine.applyKeyHeightChange(cur, v, studioRows)
+                                }
+                            }
+                            LabeledSlider("Key Width Scale", "${(config.keyWidthScale * 100).roundToInt()}%", config.keyWidthScale, 0.78f..1.18f) { v ->
+                                viewModel.updateConfig { it.copy(keyWidthScale = v) }
                             }
                             LabeledSlider("Key Font Size", "${config.keyFontSizeSp.roundToInt()} sp", config.keyFontSizeSp, 13f..34f) { v ->
                                 viewModel.updateConfig { it.copy(keyFontSizeSp = v) }
+                            }
+                            LabeledSlider("Sub-Label Font Size", "${config.subLabelFontSizeSp.roundToInt()} sp", config.subLabelFontSizeSp, 7f..14f) { v ->
+                                viewModel.updateConfig { it.copy(subLabelFontSizeSp = v) }
+                            }
+                            LabeledSlider("Action Icon Size (⇧ ⌫ ↵)", "${config.actionIconSizeDp.roundToInt()} dp", config.actionIconSizeDp, 16f..30f) { v ->
+                                viewModel.updateConfig { it.copy(actionIconSizeDp = v) }
                             }
                             LabeledSlider("Toolbar Container Height", "${config.toolbarHeightDp.roundToInt()} dp", config.toolbarHeightDp, 36f..68f) { v ->
                                 viewModel.updateConfig { it.copy(toolbarHeightDp = v) }
@@ -266,8 +282,11 @@ fun CustomizationStudioScreen(
                             LabeledSlider("Horizontal Margin", "${config.horizontalMarginDp.roundToInt()} dp", config.horizontalMarginDp, 0f..24f) { v ->
                                 viewModel.updateConfig { it.copy(horizontalMarginDp = v) }
                             }
-                            LabeledSlider("Key Spacing (Smaller = Wider)", "${config.keySpacingDp} dp", config.keySpacingDp, 1f..10f) { v ->
+                            LabeledSlider("Key Spacing (Smaller = Wider)", "${config.keySpacingDp.roundToInt()} dp", config.keySpacingDp, 1f..10f) { v ->
                                 viewModel.updateConfig { it.copy(keySpacingDp = v) }
+                            }
+                            LabeledSlider("Vertical Row Spacing", "${config.verticalSpacingDp.roundToInt()} dp", config.verticalSpacingDp, 1f..10f) { v ->
+                                viewModel.updateConfig { it.copy(verticalSpacingDp = v) }
                             }
                             LabeledSlider("Key Corner Radius", "${config.keyRadiusDp.roundToInt()} dp", config.keyRadiusDp, 0f..20f) { v ->
                                 viewModel.updateConfig { it.copy(keyRadiusDp = v) }
@@ -881,6 +900,17 @@ fun LanguageNepaliSettingsScreen(
                         Text("Today's Bikram Sambat (/bsdate): $bsNp ($bsEn)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                     }
                 }
+            }
+
+            item {
+                TraditionalNepaliLayoutPreviewCard(
+                    useNepaliDigits = config.useNepaliNumeralsInDevanagari,
+                    showNumberRow = config.showNumberRow,
+                    isActiveMode = config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI,
+                    onActivateLayout = {
+                        viewModel.updateConfig { it.copy(activeLanguage = InputLanguageMode.TRADITIONAL_NEPALI) }
+                    }
+                )
             }
 
             item {
