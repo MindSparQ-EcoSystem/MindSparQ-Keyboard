@@ -8,12 +8,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,14 +24,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Draw
@@ -49,8 +52,11 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -76,11 +82,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.data.AppLanguage
 import com.example.core.data.KeyboardConfigState
+import com.example.core.data.LocalAppStrings
 import com.example.engine.voice.VoiceInputController
+import com.example.ime.InputContextEngine
+import com.example.ime.InputContextKind
 import com.example.ime.MindSparQKeyboardSurface
 import com.example.ui.ImeStatus
 import com.example.ui.MindSparQViewModel
@@ -129,83 +141,30 @@ fun showSystemInputMethodPicker(context: Context) {
 }
 
 private data class StartupGuideStep(
-    val stepTitle: String,
-    val nepaliTitle: String,
-    val englishHint: String,
-    val nepaliHint: String,
+    val title: String,
+    val body: String,
     val tips: List<String>,
     val icon: ImageVector
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WelcomeOnboardingScreen(
+    selectedAppLanguage: AppLanguage,
     imeStatus: ImeStatus,
+    onSelectAppLanguage: (AppLanguage) -> Unit,
     onRefreshStatus: () -> Unit,
     onFinishOnboarding: () -> Unit
 ) {
     val context = LocalContext.current
-    val steps = remember {
+    val strings = LocalAppStrings.current
+    val steps = remember(strings) {
         listOf(
-            StartupGuideStep(
-                stepTitle = "Step 1: Activate MindSparQ Keyboard",
-                nepaliTitle = "चरण १: पहिला किबोर्ड अन (Enable) र डिफल्ट छान्नुहोस्",
-                englishHint = "Enable MindSparQ in Android Keyboard Settings, then switch your default input method.",
-                nepaliHint = "सबै एपमा किबोर्ड चलाउन पहिला तलको बटनबाट MindSparQ अन गर्नुहोस्, अनि डिफल्ट किबोर्डमा छान्नुहोस्।",
-                tips = listOf(
-                    "1. Tap 'Open Keyboard Settings' and switch ON MindSparQ.",
-                    "2. Tap 'Choose Input Method' and select MindSparQ AI.",
-                    "तपाईं चाहनुहुन्छ भने माथिको 'Skip' थिचेर सिधै अगाडि बढ्न सक्नुहुन्छ।"
-                ),
-                icon = Icons.Default.Keyboard
-            ),
-            StartupGuideStep(
-                stepTitle = "Step 2: Nepali, Romanized & English Typing",
-                nepaliTitle = "चरण २: नेपाली र English सहजै टाइप गर्नुहोस्",
-                englishHint = "Switch between English (EN), Romanized Nepali (ने), and Devanagari (नेपाली) in one tap.",
-                nepaliHint = "किबोर्डको भाषा बटन थिचेर EN, Romanized (namaste → नमस्ते), वा नेपाली लेआउटमा स्विच गर्नुहोस्।",
-                tips = listOf(
-                    "Romanized Nepali: 'namaste' लेख्दा 'नमस्ते', 'kasto chha' लेख्दा 'कस्तो छ' बन्छ।",
-                    "Swipe Spacebar left/right to move cursor accurately.",
-                    "Long-press keys for extra symbols, Nepali numbers & accents."
-                ),
-                icon = Icons.Default.Language
-            ),
-            StartupGuideStep(
-                stepTitle = "Step 3: Automatic Voice Typing (NE • HI • EN)",
-                nepaliTitle = "चरण ३: नेपाली, हिन्दी र English अटो भ्वाइस टाइपिङ",
-                englishHint = "Tap the Mic icon in the toolbar. Auto mode recognizes Nepali, Hindi, or English naturally.",
-                nepaliHint = "माइक आइकन थिचेर नेपाली, हिन्दी वा English जे बोले पनि अटोमेटिक बुझेर त्यही भाषामा लेख्छ।",
-                tips = listOf(
-                    "Default mode is 'Auto' — no need to switch languages before speaking!",
-                    "Voice commands: 'नयाँ अनुच्छेद', 'अन्तिम शब्द मेटाऊ', 'New paragraph'.",
-                    "Switch to 'S-Pen Pad' directly inside the Voice panel anytime."
-                ),
-                icon = Icons.Default.Mic
-            ),
-            StartupGuideStep(
-                stepTitle = "Step 4: S-Pen & Handwriting Pad",
-                nepaliTitle = "चरण ४: S-Pen र हातले लेख्ने (Handwriting) सुविधा",
-                englishHint = "Tap 'S-Pen' on the keyboard toolbar to draw English, numbers, or नेपाली with stylus pressure.",
-                nepaliHint = "टूलबारमा रहेको 'S-Pen' थिच्नुहोस् र स्टाइलस वा औंलाले कोरेर सीधा टाइप गर्नुहोस्।",
-                tips = listOf(
-                    "S-Pen Only (Palm Rejection): हत्केला स्क्रिनमा राख्दा पनि S-Pen ले मात्र लेख्छ।",
-                    "Air Hover & Pressure Calligraphy: पेनको चाप अनुसार अक्षर पातलो/मोटो बन्छ।",
-                    "S-Pen Side Button / Tail Eraser वा Swipe ← Delete र Swipe → Space।"
-                ),
-                icon = Icons.Default.Draw
-            ),
-            StartupGuideStep(
-                stepTitle = "Step 5: Personal API Key (BYOK) & Privacy",
-                nepaliTitle = "चरण ५: आफ्नो API Key राख्नुहोस् र गोपनीयता सुरक्षित राख्नुहोस्",
-                englishHint = "Normal typing, Nepali, Auto Voice, S-Pen & Emoji are 100% free. Cloud AI uses only your own key.",
-                nepaliHint = "सामान्य टाइपिङ, नेपाली, भ्वाइस र S-Pen बिना API Key नै नि:शुल्क चल्छ। AI फिचर चलाउन आफ्नो Gemini वा OpenRouter Key हाल्नुहोस्।",
-                tips = listOf(
-                    "Go to 'API Keys' on Home to save your own Gemini or OpenRouter key.",
-                    "Keys are encrypted inside Android Keystore on your phone only.",
-                    "Password र OTP फिल्डमा किबोर्ड डेटा कहिल्यै सेभ हुँदैन।"
-                ),
-                icon = Icons.Default.Key
-            )
+            StartupGuideStep(strings.step1Title, strings.step1Body, strings.step1Tips, Icons.Default.Keyboard),
+            StartupGuideStep(strings.step2Title, strings.step2Body, strings.step2Tips, Icons.Default.Language),
+            StartupGuideStep(strings.step3Title, strings.step3Body, strings.step3Tips, Icons.Default.Mic),
+            StartupGuideStep(strings.step4Title, strings.step4Body, strings.step4Tips, Icons.Default.Draw),
+            StartupGuideStep(strings.step5Title, strings.step5Body, strings.step5Tips, Icons.Default.Key)
         )
     }
 
@@ -220,7 +179,7 @@ fun WelcomeOnboardingScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top Header with MindSparQ Logo + Always-Visible Skip Button
+        // Top Header with Logo + Strict Single-Language Skip Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -234,16 +193,16 @@ fun WelcomeOnboardingScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_mindsparq_logo),
-                    contentDescription = "MindSparQ Logo",
+                    contentDescription = strings.appBrandTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(11.dp))
                 )
                 Column {
-                    Text("MindSparQ Guide", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(strings.guideTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "Step ${currentStep + 1} of ${steps.size}",
+                        text = String.format(strings.stepFormat, currentStep + 1, steps.size),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -253,11 +212,11 @@ fun WelcomeOnboardingScreen(
                 onClick = onFinishOnboarding,
                 modifier = Modifier.testTag("skip_onboarding_button")
             ) {
-                Text("Skip / स्किप", fontWeight = FontWeight.SemiBold)
+                Text(strings.skip, fontWeight = FontWeight.SemiBold)
             }
         }
 
-        // Scrollable Interactive Step Body
+        // Scrollable Step Content
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -266,15 +225,56 @@ fun WelcomeOnboardingScreen(
             contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Top Multilingual Picker right at the start of onboarding
+            item {
+                ElevatedCard(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Column {
+                                Text(strings.chooseLanguageTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(strings.chooseLanguageSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AppLanguage.entries.forEach { lang ->
+                                val selected = selectedAppLanguage == lang
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectAppLanguage(lang) },
+                                    leadingIcon = if (selected) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    label = { Text(lang.nativeName) },
+                                    modifier = Modifier.testTag("onboarding_lang_${lang.code}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(modifier = Modifier.height(148.dp)) {
+                    Box(modifier = Modifier.height(140.dp)) {
                         Image(
                             painter = painterResource(id = R.drawable.img_keyboard_hero),
-                            contentDescription = "MindSparQ AI Keyboard visual artwork",
+                            contentDescription = step.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -283,7 +283,7 @@ fun WelcomeOnboardingScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0x5506282B), Color(0xDD06282B))
+                                        listOf(Color(0x5506282B), Color(0xE006282B))
                                     )
                                 )
                         )
@@ -309,16 +309,10 @@ fun WelcomeOnboardingScreen(
                             }
                             Column {
                                 Text(
-                                    text = step.stepTitle,
+                                    text = step.title,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = step.nepaliTitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD3F2EF),
-                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }
@@ -335,8 +329,7 @@ fun WelcomeOnboardingScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(step.nepaliHint, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        Text(step.englishHint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(step.body, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         step.tips.forEach { tip ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -358,10 +351,10 @@ fun WelcomeOnboardingScreen(
                 item {
                     StepSetupCard(
                         stepNumber = "1",
-                        title = "Enable MindSparQ in Android Settings",
-                        subtitle = "Registers the native system-wide InputMethodService for all apps.",
+                        title = strings.enableCardTitle,
+                        subtitle = strings.enableCardSubtitle,
                         completed = imeStatus.isEnabled,
-                        buttonLabel = if (imeStatus.isEnabled) "Enabled" else "Open Keyboard Settings",
+                        buttonLabel = if (imeStatus.isEnabled) strings.enabledLabel else strings.openKeyboardSettings,
                         testTag = "enable_keyboard_button",
                         onClick = {
                             openAndroidKeyboardSettings(context)
@@ -372,10 +365,10 @@ fun WelcomeOnboardingScreen(
                 item {
                     StepSetupCard(
                         stepNumber = "2",
-                        title = "Switch Default Keyboard to MindSparQ",
-                        subtitle = "Select English, Romanized Nepali, or Devanagari Unicode.",
+                        title = strings.switchDefaultTitle,
+                        subtitle = strings.switchDefaultSubtitle,
                         completed = imeStatus.isDefault,
-                        buttonLabel = if (imeStatus.isDefault) "Selected as Default" else "Choose Input Method",
+                        buttonLabel = if (imeStatus.isDefault) strings.selectedAsDefault else strings.chooseInputMethod,
                         testTag = "select_default_keyboard_button",
                         onClick = {
                             showSystemInputMethodPicker(context)
@@ -386,7 +379,7 @@ fun WelcomeOnboardingScreen(
             }
         }
 
-        // Bottom Progress Dots + Back / Next / Finish Controls
+        // Bottom Progress Dots + Back / Next / Start Controls
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -426,7 +419,7 @@ fun WelcomeOnboardingScreen(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                        Text(" Back")
+                        Text(" ${strings.back}")
                     }
                 }
                 if (currentStep < steps.lastIndex) {
@@ -438,7 +431,7 @@ fun WelcomeOnboardingScreen(
                             .testTag("guide_next_button"),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Next / अर्को ")
+                        Text("${strings.next} ")
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                     }
                 } else {
@@ -450,7 +443,7 @@ fun WelcomeOnboardingScreen(
                             .testTag("continue_to_dashboard_button"),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Start Using MindSparQ")
+                        Text(strings.startUsing)
                     }
                 }
             }
@@ -487,7 +480,7 @@ private fun StepSetupCard(
                     contentAlignment = Alignment.Center
                 ) {
                     if (completed) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = "Done", tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     } else {
                         Text(stepNumber, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
@@ -518,11 +511,29 @@ fun HomeDashboardScreen(
     onTriggerUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val textFieldState by viewModel.previewBridge.textFieldValue.collectAsState()
     val voiceState by viewModel.voiceState.collectAsState()
     val hasAnyKey by viewModel.hasAnyUserApiKey.collectAsState()
     val updateDownloadedReady by viewModel.updateDownloadedReady.collectAsState()
     var showEmbeddedKeyboard by remember { mutableStateOf(false) }
+    var showLanguageMenu by remember { mutableStateOf(false) }
+    var previewContextKind by remember { mutableStateOf(InputContextKind.NORMAL) }
+    val previewFieldContext = remember(previewContextKind) {
+        InputContextEngine.forPlaygroundPreview(previewContextKind)
+    }
+
+    val playgroundModes = remember {
+        listOf(
+            InputContextKind.NORMAL,
+            InputContextKind.EMAIL,
+            InputContextKind.PHONE,
+            InputContextKind.PASSWORD,
+            InputContextKind.DECIMAL,
+            InputContextKind.URL,
+            InputContextKind.OTP
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -535,15 +546,15 @@ fun HomeDashboardScreen(
         ) {
             item {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(24.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 680.dp)
                 ) {
-                    Box(modifier = Modifier.height(152.dp)) {
+                    Box(modifier = Modifier.height(164.dp)) {
                         Image(
                             painter = painterResource(id = R.drawable.img_keyboard_hero),
-                            contentDescription = "MindSparQ Header",
+                            contentDescription = strings.appBrandTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -552,7 +563,7 @@ fun HomeDashboardScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(Color(0xE0063A3D), Color(0x990B1E2E))
+                                        listOf(Color(0xE8053336), Color(0xAA0B1E2E))
                                     )
                                 )
                         )
@@ -574,7 +585,7 @@ fun HomeDashboardScreen(
                                 ) {
                                     Image(
                                         painter = painterResource(id = R.drawable.ic_mindsparq_logo),
-                                        contentDescription = "MindSparQ App Emblem",
+                                        contentDescription = strings.appBrandTitle,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .size(44.dp)
@@ -582,13 +593,13 @@ fun HomeDashboardScreen(
                                     )
                                     Column {
                                         Text(
-                                            text = "MindSparQ AI",
+                                            text = strings.appBrandTitle,
                                             style = MaterialTheme.typography.titleLarge,
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "Active: ${config.activeLanguage.label} • S-Pen",
+                                            text = "${strings.activePrefix}: ${config.activeLanguage.label}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = Color(0xFFBDF5EE),
                                             maxLines = 1,
@@ -596,20 +607,58 @@ fun HomeDashboardScreen(
                                         )
                                     }
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0x33FFFFFF),
+                                            border = BorderStroke(1.dp, Color(0x55FFFFFF)),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable { showLanguageMenu = true }
+                                                .testTag("home_language_switcher")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(Icons.Default.Language, contentDescription = strings.switchLanguage, tint = Color.White, modifier = Modifier.size(15.dp))
+                                                Text(config.appLanguage.nativeName, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = showLanguageMenu,
+                                            onDismissRequest = { showLanguageMenu = false }
+                                        ) {
+                                            AppLanguage.entries.forEach { lang ->
+                                                DropdownMenuItem(
+                                                    text = { Text(lang.nativeName) },
+                                                    leadingIcon = if (config.appLanguage == lang) {
+                                                        { Icon(Icons.Default.Check, contentDescription = null) }
+                                                    } else null,
+                                                    onClick = {
+                                                        showLanguageMenu = false
+                                                        viewModel.updateConfig {
+                                                            it.copy(
+                                                                appLanguage = lang,
+                                                                activeLanguage = lang.defaultInputMode
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
                                     FilledTonalButton(
                                         onClick = { onNavigate(AppRoutes.AI_PROVIDERS) },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier.testTag("home_api_keys_header_btn")
                                     ) {
-                                        Text("API Keys")
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onNavigate(AppRoutes.CUSTOMIZE_HUB) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.testTag("home_settings_header_btn")
-                                    ) {
-                                        Text("Settings", color = Color.White)
+                                        Text(strings.apiKeys)
                                     }
                                 }
                             }
@@ -620,15 +669,15 @@ fun HomeDashboardScreen(
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     StatusPill(
-                                        text = if (imeStatus.isEnabled) "IME On" else "Enable IME",
+                                        text = if (imeStatus.isEnabled) strings.imeOn else strings.enableIme,
                                         active = imeStatus.isEnabled
                                     )
                                     StatusPill(
-                                        text = if (imeStatus.isDefault) "Default" else "Pick Default",
+                                        text = if (imeStatus.isDefault) strings.defaultBadge else strings.pickDefault,
                                         active = imeStatus.isDefault
                                     )
                                     StatusPill(
-                                        text = if (hasAnyKey) "BYOK Ready" else "Add API Key",
+                                        text = if (hasAnyKey) strings.byokReady else strings.addApiKey,
                                         active = hasAnyKey
                                     )
                                 }
@@ -643,7 +692,7 @@ fun HomeDashboardScreen(
                                 ) {
                                     Icon(Icons.Default.HelpOutline, contentDescription = null, tint = Color(0xFFBDF5EE), modifier = Modifier.size(14.dp))
                                     Text(
-                                        text = "Guide",
+                                        text = strings.guide,
                                         color = Color(0xFFBDF5EE),
                                         style = MaterialTheme.typography.labelLarge
                                     )
@@ -667,7 +716,7 @@ fun HomeDashboardScreen(
                                 Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (updateDownloadedReady) "Update Downloaded & Ready" else "New MindSparQ Update Available",
+                                        text = if (updateDownloadedReady) strings.updateDownloadedReady else strings.newUpdateAvailable,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -683,13 +732,13 @@ fun HomeDashboardScreen(
                                     onClick = onTriggerUpdate,
                                     modifier = Modifier.testTag("home_update_now_button")
                                 ) {
-                                    Text(if (updateDownloadedReady) "Restart & Install" else "Update Now")
+                                    Text(if (updateDownloadedReady) strings.restartAndInstall else strings.updateNow)
                                 }
                                 FilledTonalButton(
                                     onClick = { onNavigate(AppRoutes.BACKUP_ABOUT) },
                                     modifier = Modifier.testTag("home_update_details_button")
                                 ) {
-                                    Text("Release & Dev Info")
+                                    Text(strings.releaseAndDevInfo)
                                 }
                             }
                         }
@@ -709,8 +758,7 @@ fun HomeDashboardScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                                 Text(
-                                    text = if (!imeStatus.isEnabled) "Step 1: Enable MindSparQ in System Settings"
-                                    else "Step 2: Select MindSparQ as Default Keyboard",
+                                    text = if (!imeStatus.isEnabled) strings.step1SystemTitle else strings.step2DefaultTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -724,7 +772,7 @@ fun HomeDashboardScreen(
                                         },
                                         modifier = Modifier.testTag("home_enable_ime_btn")
                                     ) {
-                                        Text("Enable Keyboard")
+                                        Text(strings.enableKeyboard)
                                     }
                                 }
                                 FilledTonalButton(
@@ -734,7 +782,7 @@ fun HomeDashboardScreen(
                                     },
                                     modifier = Modifier.testTag("home_pick_ime_btn")
                                 ) {
-                                    Text("Switch Keyboard")
+                                    Text(strings.switchKeyboard)
                                 }
                             }
                         }
@@ -742,7 +790,7 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Live Interactive Keyboard Playground (collapsed by default so Home scrolls smoothly!)
+            // Live Interactive Keyboard Playground with Contextual Field Selector
             item {
                 ElevatedCard(
                     modifier = Modifier
@@ -758,25 +806,47 @@ fun HomeDashboardScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.Keyboard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Text("Live Keyboard Playground", style = MaterialTheme.typography.titleMedium)
+                                Text(strings.livePlayground, style = MaterialTheme.typography.titleMedium)
                             }
                             FilledTonalButton(
                                 onClick = { showEmbeddedKeyboard = !showEmbeddedKeyboard },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.testTag("toggle_playground_keyboard_btn")
                             ) {
-                                Text(if (showEmbeddedKeyboard) "Hide Keyboard" else "Test Keyboard")
+                                Text(if (showEmbeddedKeyboard) strings.hideKeyboard else strings.testKeyboard)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${strings.fieldContextLabel}:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            playgroundModes.forEach { kind ->
+                                FilterChip(
+                                    selected = previewContextKind == kind,
+                                    onClick = {
+                                        previewContextKind = kind
+                                        showEmbeddedKeyboard = true
+                                    },
+                                    label = { Text(kind.label) },
+                                    modifier = Modifier.testTag("playground_context_${kind.id}")
+                                )
                             }
                         }
                         OutlinedTextField(
                             value = textFieldState,
                             onValueChange = { viewModel.previewBridge.updateFromExternalField(it) },
                             readOnly = showEmbeddedKeyboard,
+                            visualTransformation = if (previewFieldContext.isPasswordField) PasswordVisualTransformation() else VisualTransformation.None,
                             label = {
-                                Text(
-                                    if (showEmbeddedKeyboard) "Tap keys below to test MindSparQ live"
-                                    else "Tap 'Test Keyboard' above or type with active keyboard"
-                                )
+                                Text(if (showEmbeddedKeyboard) strings.tapKeysHint else strings.tapTestHint)
                             },
                             minLines = 2,
                             maxLines = 4,
@@ -791,7 +861,7 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Quick Module Shortcuts Grid
+            // Clean Single-Language Workspace Modules Grid
             item {
                 Column(
                     modifier = Modifier
@@ -799,114 +869,90 @@ fun HomeDashboardScreen(
                         .widthIn(max = 680.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("All Modules", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.allModules, style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickModuleTile(
                             Icons.Default.Settings,
-                            "API Keys & Models",
-                            if (hasAnyKey) "Keys Saved • Validate" else "Add Gemini / OpenRouter Key",
+                            strings.modApiKeysTitle,
+                            if (hasAnyKey) strings.modApiKeysSubReady else strings.modApiKeysSubMissing,
                             Modifier.weight(1f).testTag("home_tile_api_keys")
-                        ) {
-                            onNavigate(AppRoutes.AI_PROVIDERS)
-                        }
+                        ) { onNavigate(AppRoutes.AI_PROVIDERS) }
                         QuickModuleTile(
                             Icons.Default.Palette,
-                            "Wallpapers & Themes",
-                            "${config.backgroundPreset.label} • Photo",
+                            strings.modThemesTitle,
+                            config.backgroundPreset.label,
                             Modifier.weight(1f).testTag("home_tile_wallpapers")
-                        ) {
-                            onNavigate(AppRoutes.THEME_MANAGER)
-                        }
+                        ) { onNavigate(AppRoutes.THEME_MANAGER) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickModuleTile(
                             Icons.Default.Tune,
-                            "Size, Vibrate & Sound",
-                            "${config.keyboardHeightDp.toInt()}dp • ${if (config.vibrationEnabled) "Vibrate ON" else "Silent"}",
+                            strings.modSizeTitle,
+                            "${config.keyboardHeightDp.toInt()}dp",
                             Modifier.weight(1f).testTag("home_tile_customize")
-                        ) {
-                            onNavigate(AppRoutes.CUSTOMIZATION_STUDIO)
-                        }
+                        ) { onNavigate(AppRoutes.CUSTOMIZATION_STUDIO) }
                         QuickModuleTile(
                             Icons.Default.FontDownload,
-                            "Multi-Fonts & Styles",
-                            "${config.fontChoice.displayName}",
+                            strings.modFontsTitle,
+                            config.fontChoice.displayName,
                             Modifier.weight(1f).testTag("home_tile_fonts")
-                        ) {
-                            onNavigate(AppRoutes.FONT_MANAGER)
-                        }
+                        ) { onNavigate(AppRoutes.FONT_MANAGER) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickModuleTile(
                             Icons.Default.AutoAwesome,
-                            "AI & Grammar Studio",
-                            "Large Output • Thinking",
+                            strings.modAiTitle,
+                            strings.modAiSub,
                             Modifier.weight(1f)
-                        ) {
-                            onNavigate(AppRoutes.AI_ASSISTANT)
-                        }
+                        ) { onNavigate(AppRoutes.AI_ASSISTANT) }
                         QuickModuleTile(
                             Icons.Default.Mic,
-                            "Voice-to-Text (Auto)",
+                            strings.modVoiceTitle,
                             VoiceInputController.displayLabelForTag(config.voiceLanguageTag),
                             Modifier.weight(1f)
-                        ) {
-                            onNavigate(AppRoutes.VOICE_SETTINGS)
-                        }
+                        ) { onNavigate(AppRoutes.VOICE_SETTINGS) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickModuleTile(
                             Icons.Default.Language,
-                            "Nepali & Languages",
-                            "नेपाली + Romanized",
+                            strings.modLangTitle,
+                            config.activeLanguage.label,
                             Modifier.weight(1f)
-                        ) {
-                            onNavigate(AppRoutes.LANGUAGE_NEPALI)
-                        }
+                        ) { onNavigate(AppRoutes.LANGUAGE_NEPALI) }
                         QuickModuleTile(
                             Icons.Default.Book,
-                            "Dictionary",
-                            "EN-NE Word Intel",
+                            strings.modDictTitle,
+                            strings.modDictSub,
                             Modifier.weight(1f)
-                        ) {
-                            onNavigate(AppRoutes.DICTIONARY)
-                        }
+                        ) { onNavigate(AppRoutes.DICTIONARY) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickModuleTile(
                             Icons.Default.ContentPaste,
-                            "Clipboard Vault",
-                            "Encrypted & Snippets",
+                            strings.modClipTitle,
+                            strings.modClipSub,
                             Modifier.weight(1f)
-                        ) {
-                            onNavigate(AppRoutes.CLIPBOARD_MANAGER)
-                        }
+                        ) { onNavigate(AppRoutes.CLIPBOARD_MANAGER) }
                         QuickModuleTile(
                             Icons.Default.EmojiEmotions,
-                            "Haptics & Emoji",
-                            "Vibration, Sound & Tone",
+                            strings.modAccessTitle,
+                            strings.modAccessSub,
                             Modifier.weight(1f)
-                        ) {
-                            onNavigate(AppRoutes.ACCESSIBILITY_EMOJI)
-                        }
+                        ) { onNavigate(AppRoutes.ACCESSIBILITY_EMOJI) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickModuleTile(
                             Icons.Default.SystemUpdate,
-                            "Developer & Updates",
-                            "MindSparQ • Auto-Update 24h",
+                            strings.modDevUpdateTitle,
+                            strings.modDevUpdateSub,
                             Modifier.weight(1f).testTag("home_tile_developer_updates")
-                        ) {
-                            onNavigate(AppRoutes.BACKUP_ABOUT)
-                        }
+                        ) { onNavigate(AppRoutes.BACKUP_ABOUT) }
                         QuickModuleTile(
                             Icons.Default.Security,
-                            "Privacy & Permissions",
-                            if (config.incognitoMode) "Incognito Active" else "Keystore Shield",
+                            strings.modPrivacyTitle,
+                            if (config.incognitoMode) strings.modPrivacyIncognito else strings.modPrivacyShield,
                             Modifier.weight(1f).testTag("home_tile_privacy")
-                        ) {
-                            onNavigate(AppRoutes.PRIVACY_DASHBOARD)
-                        }
+                        ) { onNavigate(AppRoutes.PRIVACY_DASHBOARD) }
                     }
                 }
             }
@@ -917,6 +963,9 @@ fun HomeDashboardScreen(
                 container = viewModel.container,
                 config = config,
                 bridge = viewModel.previewBridge,
+                fieldContext = previewFieldContext,
+                isSensitiveField = previewFieldContext.isSecureField,
+                isPasswordField = previewFieldContext.isPasswordField,
                 applySystemNavBarPadding = false,
                 voiceController = viewModel.voiceController,
                 voiceState = voiceState,

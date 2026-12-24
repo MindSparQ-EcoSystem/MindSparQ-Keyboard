@@ -16,10 +16,15 @@ import kotlinx.coroutines.flow.map
 private val Context.keyboardDataStore: DataStore<Preferences> by preferencesDataStore(name = "mindsparq_prefs")
 
 enum class InputLanguageMode(val code: String, val label: String, val shortLabel: String) {
-    ENGLISH("en", "English (US)", "EN"),
-    ROMANIZED_NEPALI("ne_roman", "Romanized Nepali", "ने"),
-    DEVANAGARI_UNICODE("ne_dev", "Nepali Devanagari", "नेपाली"),
-    TRADITIONAL_NEPALI("ne_trad", "Traditional Nepali", "ने·पर")
+    ENGLISH("en", "English", "EN"),
+    ROMANIZED_NEPALI("ne_roman", "नेपाली (रोमानाइज्ड)", "ने-R"),
+    DEVANAGARI_UNICODE("ne_dev", "नेपाली युनिकोड", "नेपाली"),
+    TRADITIONAL_NEPALI("ne_trad", "परम्परागत नेपाली", "परम्परा"),
+    HINDI("hi", "हिन्दी", "हिन्दी"),
+    SPANISH("es", "Español", "ES"),
+    FRENCH("fr", "Français", "FR"),
+    GERMAN("de", "Deutsch", "DE"),
+    ARABIC("ar", "العربية", "ع")
 }
 
 enum class KeyboardAlignment(val code: String, val label: String) {
@@ -44,6 +49,12 @@ enum class ThemePresetId(val id: String, val label: String, val isDark: Boolean)
     MINIMAL_GREY("minimal_grey", "Minimal Grey", false),
     HIGH_CONTRAST("high_contrast", "High Contrast", true),
     CUSTOM("custom", "Custom Theme", false)
+}
+
+enum class DayNightMode(val id: String, val label: String) {
+    SYSTEM("system", "Auto (System)"),
+    DAY("day", "Day (Light)"),
+    NIGHT("night", "Night (Dark)")
 }
 
 enum class BackgroundPresetId(val id: String, val label: String, val isDarkOverlayRecommended: Boolean) {
@@ -113,8 +124,9 @@ enum class ToolbarActionId(val id: String, val label: String) {
     AI_ASSISTANT("ai", "AI"),
     VOICE("voice", "Voice"),
     HANDWRITING("handwriting", "S-Pen"),
-    EMOJI("emoji", "Emoji/GIF"),
+    EMOJI("emoji", "Emoji"),
     CLIPBOARD("clipboard", "Clip"),
+    EDITING("editing", "Edit"),
     QUICK_TUNE("tune", "Size"),
     FANCY_FONTS("fonts", "Fonts"),
     TRANSLATE("translate", "Translate"),
@@ -125,6 +137,8 @@ enum class ToolbarActionId(val id: String, val label: String) {
 
 data class KeyboardConfigState(
     val onboardingCompleted: Boolean = false,
+    val appLanguage: AppLanguage = AppLanguage.ENGLISH,
+    val syncUiWithKeyboardLanguage: Boolean = true,
     val activeLanguage: InputLanguageMode = InputLanguageMode.ENGLISH,
     val mixedNepaliEnglish: Boolean = true,
     val useNepaliNumeralsInDevanagari: Boolean = false,
@@ -135,6 +149,10 @@ data class KeyboardConfigState(
     val showNumberRow: Boolean = true,
     val swipeTypingEnabled: Boolean = true,
     val spacebarCursorControl: Boolean = true,
+    val backspaceSwipeWordDelete: Boolean = true,
+    val backspaceRepeatIntervalMs: Int = 55,
+    val smartContextLayoutsEnabled: Boolean = true,
+    val floatingModeEnabled: Boolean = false,
     val splitTabletLayout: Boolean = false,
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     // Live geometry customization (wide, large, crisp defaults with resizable icon/panel containers)
@@ -171,6 +189,7 @@ data class KeyboardConfigState(
     val keyShadowsEnabled: Boolean = true,
     val animationSpeed: Float = 1.0f,
     val dayNightAutoSwitch: Boolean = true,
+    val dayNightMode: DayNightMode = DayNightMode.SYSTEM,
     // Feedback, iOS popup, sound & accessibility
     val keyPreviewPopupEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
@@ -198,7 +217,7 @@ data class KeyboardConfigState(
     val handwritingGuideMode: String = "LINED",
     val handwritingScriptMode: String = "AUTO_MIXED",
     val defaultSkinTone: String = "",
-    val toolbarActionsCsv: String = "ai,voice,handwriting,emoji,fonts,clipboard,tune,translate,dict,settings",
+    val toolbarActionsCsv: String = "ai,voice,handwriting,emoji,editing,clipboard,fonts,tune,translate,dict,settings",
     // Automatic 24-hour network-aware app update checker
     val autoUpdateCheckEnabled: Boolean = true,
     val lastUpdateCheckAtMs: Long = 0L,
@@ -214,12 +233,15 @@ data class KeyboardConfigState(
             val parsed = toolbarActionsCsv.split(",")
                 .mapNotNull { id -> ToolbarActionId.entries.find { it.id == id } }
                 .ifEmpty { ToolbarActionId.entries }
-            return if (ToolbarActionId.HANDWRITING !in parsed && toolbarActionsCsv == "ai,voice,emoji,fonts,clipboard,tune,translate,dict,settings") {
-                listOf(ToolbarActionId.AI_ASSISTANT, ToolbarActionId.VOICE, ToolbarActionId.HANDWRITING) +
-                    parsed.filterNot { it == ToolbarActionId.AI_ASSISTANT || it == ToolbarActionId.VOICE }
-            } else {
-                parsed
+            var result = parsed
+            if (ToolbarActionId.HANDWRITING !in result && toolbarActionsCsv == "ai,voice,emoji,fonts,clipboard,tune,translate,dict,settings") {
+                result = listOf(ToolbarActionId.AI_ASSISTANT, ToolbarActionId.VOICE, ToolbarActionId.HANDWRITING) +
+                    result.filterNot { it == ToolbarActionId.AI_ASSISTANT || it == ToolbarActionId.VOICE }
             }
+            if (ToolbarActionId.EDITING !in result && toolbarActionsCsv == "ai,voice,handwriting,emoji,fonts,clipboard,tune,translate,dict,settings") {
+                result = result + ToolbarActionId.EDITING
+            }
+            return result
         }
 }
 
@@ -227,6 +249,8 @@ class KeyboardPreferencesRepository(private val context: Context) {
 
     private object Keys {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val SYNC_UI_WITH_KB = booleanPreferencesKey("sync_ui_with_kb")
         val ACTIVE_LANGUAGE = stringPreferencesKey("active_language")
         val MIXED_NEPALI_ENGLISH = booleanPreferencesKey("mixed_nepali_english")
         val USE_NEPALI_NUMERALS = booleanPreferencesKey("use_nepali_numerals")
@@ -237,6 +261,10 @@ class KeyboardPreferencesRepository(private val context: Context) {
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val SWIPE_TYPING = booleanPreferencesKey("swipe_typing")
         val SPACEBAR_CURSOR = booleanPreferencesKey("spacebar_cursor")
+        val BACKSPACE_SWIPE_WORD = booleanPreferencesKey("backspace_swipe_word")
+        val BACKSPACE_REPEAT_MS = intPreferencesKey("backspace_repeat_ms")
+        val SMART_CONTEXT_LAYOUTS = booleanPreferencesKey("smart_context_layouts")
+        val FLOATING_MODE = booleanPreferencesKey("floating_mode")
         val SPLIT_TABLET = booleanPreferencesKey("split_tablet")
         val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
         val KB_HEIGHT_DP = floatPreferencesKey("kb_height_dp")
@@ -271,6 +299,7 @@ class KeyboardPreferencesRepository(private val context: Context) {
         val KEY_SHADOWS = booleanPreferencesKey("key_shadows")
         val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
         val DAY_NIGHT_AUTO = booleanPreferencesKey("day_night_auto")
+        val DAY_NIGHT_MODE = stringPreferencesKey("day_night_mode")
         val KEY_PREVIEW_POPUP = booleanPreferencesKey("key_preview_popup")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
         val HAPTIC_INTENSITY = floatPreferencesKey("haptic_intensity")
@@ -309,6 +338,9 @@ class KeyboardPreferencesRepository(private val context: Context) {
 
     private fun decodeConfig(prefs: Preferences): KeyboardConfigState = KeyboardConfigState(
         onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+        appLanguage = AppLanguage.entries.find { it.code == prefs[Keys.APP_LANGUAGE] }
+            ?: AppLanguage.ENGLISH,
+        syncUiWithKeyboardLanguage = prefs[Keys.SYNC_UI_WITH_KB] ?: true,
         activeLanguage = InputLanguageMode.entries.find { it.code == prefs[Keys.ACTIVE_LANGUAGE] }
             ?: InputLanguageMode.ENGLISH,
         mixedNepaliEnglish = prefs[Keys.MIXED_NEPALI_ENGLISH] ?: true,
@@ -320,6 +352,10 @@ class KeyboardPreferencesRepository(private val context: Context) {
         showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
         swipeTypingEnabled = prefs[Keys.SWIPE_TYPING] ?: true,
         spacebarCursorControl = prefs[Keys.SPACEBAR_CURSOR] ?: true,
+        backspaceSwipeWordDelete = prefs[Keys.BACKSPACE_SWIPE_WORD] ?: true,
+        backspaceRepeatIntervalMs = (prefs[Keys.BACKSPACE_REPEAT_MS] ?: 55).coerceIn(30, 110),
+        smartContextLayoutsEnabled = prefs[Keys.SMART_CONTEXT_LAYOUTS] ?: true,
+        floatingModeEnabled = prefs[Keys.FLOATING_MODE] ?: false,
         splitTabletLayout = prefs[Keys.SPLIT_TABLET] ?: false,
         oneHandedMode = OneHandedMode.entries.find { it.code == prefs[Keys.ONE_HANDED_MODE] }
             ?: OneHandedMode.OFF,
@@ -360,6 +396,8 @@ class KeyboardPreferencesRepository(private val context: Context) {
         keyShadowsEnabled = prefs[Keys.KEY_SHADOWS] ?: true,
         animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
         dayNightAutoSwitch = prefs[Keys.DAY_NIGHT_AUTO] ?: true,
+        dayNightMode = DayNightMode.entries.find { it.id == prefs[Keys.DAY_NIGHT_MODE] }
+            ?: DayNightMode.SYSTEM,
         keyPreviewPopupEnabled = prefs[Keys.KEY_PREVIEW_POPUP] ?: true,
         vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
         hapticIntensity = prefs[Keys.HAPTIC_INTENSITY] ?: 0.6f,
@@ -407,6 +445,8 @@ class KeyboardPreferencesRepository(private val context: Context) {
             val current = decodeConfig(prefs)
             val next = transform(current)
             prefs[Keys.ONBOARDING_COMPLETED] = next.onboardingCompleted
+            prefs[Keys.APP_LANGUAGE] = next.appLanguage.code
+            prefs[Keys.SYNC_UI_WITH_KB] = next.syncUiWithKeyboardLanguage
             prefs[Keys.ACTIVE_LANGUAGE] = next.activeLanguage.code
             prefs[Keys.MIXED_NEPALI_ENGLISH] = next.mixedNepaliEnglish
             prefs[Keys.USE_NEPALI_NUMERALS] = next.useNepaliNumeralsInDevanagari
@@ -417,6 +457,10 @@ class KeyboardPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_NUMBER_ROW] = next.showNumberRow
             prefs[Keys.SWIPE_TYPING] = next.swipeTypingEnabled
             prefs[Keys.SPACEBAR_CURSOR] = next.spacebarCursorControl
+            prefs[Keys.BACKSPACE_SWIPE_WORD] = next.backspaceSwipeWordDelete
+            prefs[Keys.BACKSPACE_REPEAT_MS] = next.backspaceRepeatIntervalMs.coerceIn(30, 110)
+            prefs[Keys.SMART_CONTEXT_LAYOUTS] = next.smartContextLayoutsEnabled
+            prefs[Keys.FLOATING_MODE] = next.floatingModeEnabled
             prefs[Keys.SPLIT_TABLET] = next.splitTabletLayout
             prefs[Keys.ONE_HANDED_MODE] = next.oneHandedMode.code
             prefs[Keys.KB_HEIGHT_DP] = next.keyboardHeightDp.coerceIn(190f, 460f)
@@ -451,6 +495,7 @@ class KeyboardPreferencesRepository(private val context: Context) {
             prefs[Keys.KEY_SHADOWS] = next.keyShadowsEnabled
             prefs[Keys.ANIMATION_SPEED] = next.animationSpeed.coerceIn(0.25f, 2.0f)
             prefs[Keys.DAY_NIGHT_AUTO] = next.dayNightAutoSwitch
+            prefs[Keys.DAY_NIGHT_MODE] = next.dayNightMode.id
             prefs[Keys.KEY_PREVIEW_POPUP] = next.keyPreviewPopupEnabled
             prefs[Keys.VIBRATION_ENABLED] = next.vibrationEnabled
             prefs[Keys.HAPTIC_INTENSITY] = next.hapticIntensity.coerceIn(0f, 1.0f)

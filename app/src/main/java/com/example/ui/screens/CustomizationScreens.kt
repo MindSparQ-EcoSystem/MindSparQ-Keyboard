@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,13 +77,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.data.AppLanguage
 import com.example.core.data.BackgroundPresetId
+import com.example.core.data.DayNightMode
 import com.example.core.data.FancyFontStyle
 import com.example.core.data.FontChoice
 import com.example.core.data.InputLanguageMode
 import com.example.core.data.KeySoundProfile
 import com.example.core.data.KeyboardAlignment
 import com.example.core.data.KeyboardConfigState
+import com.example.core.data.LocalAppStrings
 import com.example.core.data.OneHandedMode
 import com.example.core.data.ThemePresetId
 import com.example.core.data.ToolbarActionId
@@ -90,11 +94,11 @@ import com.example.engine.emoji.SkinTone
 import com.example.engine.nepali.FancyFontEngine
 import com.example.engine.nepali.NepaliUnicodeUtils
 import com.example.engine.nepali.RomanNepaliTransliterator
-import com.example.ime.KeyboardGeometryEngine
 import com.example.ime.MindSparQKeyboardSurface
 import com.example.ime.TraditionalNepaliLayoutPreviewCard
 import com.example.ui.MindSparQViewModel
 import com.example.ui.theme.fontFamilyForChoice
+import com.example.ui.theme.resolveIsDarkTheme
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -103,6 +107,7 @@ fun CustomizationHubScreen(
     config: KeyboardConfigState,
     onNavigate: (String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -111,23 +116,23 @@ fun CustomizationHubScreen(
     ) {
         item {
             Column(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Keyboard & Visual Studio", style = MaterialTheme.typography.headlineMedium)
+                Text(strings.customizeHubTitle, style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "Every control updates both the live preview and the system-wide keyboard immediately.",
+                    strings.customizeHubSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 QuickModuleTile(
                     Icons.Default.Tune,
-                    "Size, Layout, Vibration & Sound",
-                    "Height ${config.keyboardHeightDp.roundToInt()}dp • Key ${config.keyFontSizeSp.roundToInt()}sp • ${if (config.vibrationEnabled) "Vibrate ON" else "Silent"}",
+                    strings.modSizeTitle,
+                    "${config.keyboardHeightDp.roundToInt()}dp • ${config.keyFontSizeSp.roundToInt()}sp",
                     Modifier.fillMaxWidth()
                 ) {
                     onNavigate(AppRoutes.CUSTOMIZATION_STUDIO)
                 }
                 QuickModuleTile(
                     Icons.Default.Palette,
-                    "Wallpapers, Photos & Themes",
+                    strings.modThemesTitle,
                     "${config.backgroundPreset.label} • ${config.themePreset.label}",
                     Modifier.fillMaxWidth()
                 ) {
@@ -135,16 +140,16 @@ fun CustomizationHubScreen(
                 }
                 QuickModuleTile(
                     Icons.Default.FontDownload,
-                    "Multi-Fonts & Fancy Unicode",
+                    strings.modFontsTitle,
                     "${config.fontChoice.displayName} • ${config.fancyFontStyle.label}",
                     Modifier.fillMaxWidth()
                 ) {
                     onNavigate(AppRoutes.FONT_MANAGER)
                 }
-                QuickModuleTile(Icons.Default.Language, "Nepali & Language Settings", config.activeLanguage.label, Modifier.fillMaxWidth()) {
+                QuickModuleTile(Icons.Default.Language, strings.modLangTitle, config.activeLanguage.label, Modifier.fillMaxWidth()) {
                     onNavigate(AppRoutes.LANGUAGE_NEPALI)
                 }
-                QuickModuleTile(Icons.Default.EmojiEmotions, "Accessibility & Emoji", "Haptics, Sound, Contrast & Skin Tone", Modifier.fillMaxWidth()) {
+                QuickModuleTile(Icons.Default.EmojiEmotions, strings.modAccessTitle, strings.modAccessSub, Modifier.fillMaxWidth()) {
                     onNavigate(AppRoutes.ACCESSIBILITY_EMOJI)
                 }
             }
@@ -161,15 +166,16 @@ fun CustomizationStudioScreen(
     onNavigate: (String) -> Unit = {}
 ) {
     val voiceState by viewModel.voiceState.collectAsState()
+    val strings = LocalAppStrings.current
     var showPreview by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Size, Layout & Feedback") },
+                title = { Text(strings.sizeLayoutTitle) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("customization_back_btn")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 },
                 actions = {
@@ -178,10 +184,10 @@ fun CustomizationStudioScreen(
                         modifier = Modifier.testTag("toggle_studio_preview_btn")
                     ) {
                         Icon(Icons.Default.Keyboard, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(if (showPreview) " Hide" else " Preview")
+                        Text(if (showPreview) " ${strings.hide}" else " ${strings.preview}")
                     }
                     IconButton(onClick = { viewModel.resetCustomization() }, modifier = Modifier.testTag("reset_customization_btn")) {
-                        Icon(Icons.Default.RestartAlt, contentDescription = "Reset All")
+                        Icon(Icons.Default.RestartAlt, contentDescription = strings.resetAll)
                     }
                 }
             )
@@ -241,16 +247,11 @@ fun CustomizationStudioScreen(
                     ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Dimensions, Wide Keys & Container Sizing", style = MaterialTheme.typography.titleMedium)
-                            val studioRows = if (config.showNumberRow) 5 else 4
                             LabeledSlider("Keyboard Height", "${config.keyboardHeightDp.roundToInt()} dp", config.keyboardHeightDp, 190f..460f) { v ->
-                                viewModel.updateConfig { cur ->
-                                    KeyboardGeometryEngine.applyKeyboardHeightChange(cur, v, studioRows)
-                                }
+                                viewModel.updateConfig { it.copy(keyboardHeightDp = v) }
                             }
                             LabeledSlider("Key Height (C, D, E, F)", "${config.keyHeightDp.roundToInt()} dp", config.keyHeightDp, 34f..76f) { v ->
-                                viewModel.updateConfig { cur ->
-                                    KeyboardGeometryEngine.applyKeyHeightChange(cur, v, studioRows)
-                                }
+                                viewModel.updateConfig { it.copy(keyHeightDp = v) }
                             }
                             LabeledSlider("Key Width Scale", "${(config.keyWidthScale * 100).roundToInt()}%", config.keyWidthScale, 0.78f..1.18f) { v ->
                                 viewModel.updateConfig { it.copy(keyWidthScale = v) }
@@ -328,6 +329,23 @@ fun CustomizationStudioScreen(
                             }
                             SwitchRow("Split Tablet Layout", config.splitTabletLayout) { v ->
                                 viewModel.updateConfig { it.copy(splitTabletLayout = v) }
+                            }
+                            SwitchRow(strings.floatingMode, config.floatingModeEnabled) { v ->
+                                viewModel.updateConfig { it.copy(floatingModeEnabled = v) }
+                            }
+                            SwitchRow("Smart Field Layouts (Email/Phone/URL/OTP)", config.smartContextLayoutsEnabled) { v ->
+                                viewModel.updateConfig { it.copy(smartContextLayoutsEnabled = v) }
+                            }
+                            SwitchRow("Backspace Swipe Left Deletes Word", config.backspaceSwipeWordDelete) { v ->
+                                viewModel.updateConfig { it.copy(backspaceSwipeWordDelete = v) }
+                            }
+                            LabeledSlider(
+                                "Backspace Repeat Interval",
+                                "${config.backspaceRepeatIntervalMs} ms",
+                                config.backspaceRepeatIntervalMs.toFloat(),
+                                30f..110f
+                            ) { v ->
+                                viewModel.updateConfig { it.copy(backspaceRepeatIntervalMs = v.roundToInt()) }
                             }
                             SwitchRow("Key Shadows", config.keyShadowsEnabled) { v ->
                                 viewModel.updateConfig { it.copy(keyShadowsEnabled = v) }
@@ -408,13 +426,14 @@ fun ThemeManagerScreen(
         } else null
     }
 
+    val strings = LocalAppStrings.current
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Wallpapers & Themes") },
+                title = { Text(strings.wallpapersThemesTitle) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("theme_back_btn")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 },
                 actions = {
@@ -423,7 +442,7 @@ fun ThemeManagerScreen(
                         modifier = Modifier.testTag("toggle_theme_preview_btn")
                     ) {
                         Icon(Icons.Default.Keyboard, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(if (showPreview) " Hide" else " Preview")
+                        Text(if (showPreview) " ${strings.hide}" else " ${strings.preview}")
                     }
                 }
             )
@@ -583,9 +602,32 @@ fun ThemeManagerScreen(
                 }
 
                 item {
+                    val isDarkActive = resolveIsDarkTheme(config, isSystemInDarkTheme())
                     ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Preset Color Themes", style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(strings.dayNightSectionTitle, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = if (isDarkActive) strings.activeNightLabel else strings.activeDayLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DayNightMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = config.dayNightMode == mode,
+                                        onClick = { viewModel.updateConfig { it.copy(dayNightMode = mode) } },
+                                        label = { Text(mode.label) },
+                                        modifier = Modifier.testTag("day_night_mode_${mode.id}")
+                                    )
+                                }
+                            }
+                            Text("Preset Color Themes", style = MaterialTheme.typography.titleSmall)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ThemePresetId.entries.forEach { preset ->
                                     FilterChip(
@@ -718,15 +760,16 @@ fun FontManagerScreen(
     onNavigate: (String) -> Unit = {}
 ) {
     val voiceState by viewModel.voiceState.collectAsState()
+    val strings = LocalAppStrings.current
     var showPreview by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Multi-Fonts & Designer Styles") },
+                title = { Text(strings.fontsTitle) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("font_back_btn")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 },
                 actions = {
@@ -735,7 +778,7 @@ fun FontManagerScreen(
                         modifier = Modifier.testTag("toggle_font_preview_btn")
                     ) {
                         Icon(Icons.Default.Keyboard, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(if (showPreview) " Hide" else " Preview")
+                        Text(if (showPreview) " ${strings.hide}" else " ${strings.preview}")
                     }
                 }
             )
@@ -856,6 +899,7 @@ fun LanguageNepaliSettingsScreen(
     onBack: () -> Unit
 ) {
     val personalWords by viewModel.personalWords.collectAsState()
+    val strings = LocalAppStrings.current
     var romanSample by remember { mutableStateOf("namaste tapailai kasto chha ma office jadai chhu today") }
     val transliterated = remember(romanSample, config.mixedNepaliEnglish) {
         RomanNepaliTransliterator.transliterateSentence(romanSample, config.mixedNepaliEnglish)
@@ -865,9 +909,9 @@ fun LanguageNepaliSettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Nepali & Language Engine") },
+                title = { Text(strings.languagesSettingsTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
                 }
             )
         }
@@ -881,7 +925,39 @@ fun LanguageNepaliSettingsScreen(
             item {
                 ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Active Keyboard Layout", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.chooseLanguageTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            strings.chooseLanguageSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppLanguage.entries.forEach { lang ->
+                                FilterChip(
+                                    selected = config.appLanguage == lang,
+                                    onClick = {
+                                        viewModel.updateConfig {
+                                            it.copy(
+                                                appLanguage = lang,
+                                                activeLanguage = lang.defaultInputMode
+                                            )
+                                        }
+                                    },
+                                    label = { Text(lang.nativeName) }
+                                )
+                            }
+                        }
+                        SwitchRow(strings.syncUiWithKeyboardLabel, config.syncUiWithKeyboardLanguage) { v ->
+                            viewModel.updateConfig { it.copy(syncUiWithKeyboardLanguage = v) }
+                        }
+                    }
+                }
+            }
+
+            item {
+                ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(strings.switchLanguage, style = MaterialTheme.typography.titleMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             InputLanguageMode.entries.forEach { mode ->
                                 FilterChip(
@@ -973,12 +1049,13 @@ fun AccessibilityEmojiScreen(
     config: KeyboardConfigState,
     onBack: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Accessibility & Emoji") },
+                title = { Text(strings.accessEmojiTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
                 }
             )
         }

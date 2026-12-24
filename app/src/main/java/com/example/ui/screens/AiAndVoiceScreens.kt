@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.data.InputLanguageMode
 import com.example.core.data.KeyboardConfigState
+import com.example.core.data.LocalAppStrings
 import com.example.engine.ai.TonePreset
 import com.example.engine.ai.WritingAction
 import com.example.engine.nepali.RomanNepaliTransliterator
@@ -83,6 +84,7 @@ fun AiVoiceHubScreen(
     config: KeyboardConfigState,
     onNavigate: (String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -96,37 +98,37 @@ fun AiVoiceHubScreen(
                     .widthIn(max = 680.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("AI, Voice & Word Intelligence", style = MaterialTheme.typography.headlineMedium)
+                Text(strings.aiHubTitle, style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "Active Provider: ${config.preferredAiProvider} • Gemini Model: ${config.preferredGeminiModel}",
+                    "${config.preferredAiProvider} • ${config.preferredGeminiModel}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 QuickModuleTile(
                     Icons.Default.AutoAwesome,
-                    "AI Writing Studio",
-                    if (config.highThinkingEnabled) "Gemini 4 Carbon (High Thinking)" else "Large Grammar, Rewrite & Translate",
+                    strings.modAiTitle,
+                    strings.modAiSub,
                     Modifier.fillMaxWidth().testTag("hub_ai_assistant_tile")
                 ) { onNavigate(AppRoutes.AI_ASSISTANT) }
 
                 QuickModuleTile(
                     Icons.Default.Settings,
-                    "API Keys & AI Providers",
-                    "Gemini API Key + OpenRouter + Latest Models",
+                    strings.modApiKeysTitle,
+                    "${config.preferredAiProvider} • ${config.geminiByokModel}",
                     Modifier.fillMaxWidth().testTag("hub_ai_providers_tile")
                 ) { onNavigate(AppRoutes.AI_PROVIDERS) }
 
                 QuickModuleTile(
                     Icons.Default.Mic,
-                    "Voice Typing & Auto (NE•HI•EN)",
-                    "Mode: ${com.example.engine.voice.VoiceInputController.displayLabelForTag(config.voiceLanguageTag)} • S-Pen Ready",
+                    strings.modVoiceTitle,
+                    com.example.engine.voice.VoiceInputController.displayLabelForTag(config.voiceLanguageTag),
                     Modifier.fillMaxWidth().testTag("hub_voice_tile")
                 ) { onNavigate(AppRoutes.VOICE_SETTINGS) }
 
                 QuickModuleTile(
                     Icons.Default.Book,
-                    "Bilingual Dictionary",
-                    "Verified Local EN-NE + Personal Vocabulary",
+                    strings.modDictTitle,
+                    strings.modDictSub,
                     Modifier.fillMaxWidth().testTag("hub_dictionary_tile")
                 ) { onNavigate(AppRoutes.DICTIONARY) }
             }

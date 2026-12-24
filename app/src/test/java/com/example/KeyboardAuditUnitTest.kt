@@ -1,0 +1,355 @@
+package com.example
+
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import com.example.core.data.AppLanguage
+import com.example.core.data.InputLanguageMode
+import com.example.core.data.PersonalDictionaryDao
+import com.example.core.data.PersonalWordEntity
+import com.example.core.data.resolveAppStrings
+import com.example.engine.nepali.NepaliDictionaryEngine
+import com.example.ime.BackspaceGestureAction
+import com.example.ime.GestureRecognitionEngine
+import com.example.ime.ImeEnterAction
+import com.example.ime.InputContextEngine
+import com.example.ime.InputContextKind
+import com.example.ime.KeyType
+import com.example.ime.KeyboardGeometryEngine
+import com.example.ime.KeyboardLayer
+import com.example.ime.KeyboardLayouts
+import com.example.ime.PreviewInputBridge
+import com.example.ime.TextEditingEngine
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KeyboardAuditUnitTest {
+
+    private class FakePersonalDictionaryDao : PersonalDictionaryDao {
+        private val items = mutableListOf<PersonalWordEntity>()
+
+        override fun observeAll(): Flow<List<PersonalWordEntity>> = flowOf(items.toList())
+
+        override suspend fun searchByPrefix(prefix: String): List<PersonalWordEntity> =
+            items.filter { it.word.startsWith(prefix, ignoreCase = true) }
+
+        override suspend fun findExact(word: String, language: String): PersonalWordEntity? =
+            items.firstOrNull { it.word == word && it.language == language }
+
+        override suspend fun upsert(entity: PersonalWordEntity): Long {
+            items.removeAll { it.word == entity.word && it.language == entity.language }
+            items.add(entity)
+            return 1L
+        }
+
+        override suspend fun deleteById(id: Long) {
+            items.removeAll { it.id == id }
+        }
+
+        override suspend fun clearAll() {
+            items.clear()
+        }
+    }
+
+    @Test
+    fun textEditingEngineAcceleratesRepeatDelayMonotonicallyWithinBounds() {
+        val d0 = TextEditingEngine.repeatDelayMs(baseIntervalMs = 60, repeatCount = 0)
+        val d6 = TextEditingEngine.repeatDelayMs(baseIntervalMs = 60, repeatCount = 6)
+        val d18 = TextEditingEngine.repeatDelayMs(baseIntervalMs = 60, repeatCount = 18)
+        val d35 = TextEditingEngine.repeatDelayMs(baseIntervalMs = 60, repeatCount = 35)
+
+        assertTrue(d0 >= d6)
+        assertTrue(d6 >= d18)
+        assertTrue(d18 >= d35)
+        assertTrue(d35 in 18L..110L)
+
+        // Clamps out-of-range base intervals safely
+        assertTrue(TextEditingEngine.repeatDelayMs(baseIntervalMs = 5, repeatCount = 50) >= 18L)
+        assertTrue(TextEditingEngine.repeatDelayMs(baseIntervalMs = 500, repeatCount = 0) <= 110L)
+    }
+
+    @Test
+    fun textEditingEngineDeletesGraphemesWordsAndSentencesSafely() {
+        // Devanagari conjunct/matra single grapheme ("स्ते" is a conjunct cluster)
+        val matraText = "नमस्ते"
+        val graphemeLen = TextEditingEngine.singleGraphemeDeleteLength(matraText)
+        assertEquals("नम", matraText.dropLast(graphemeLen))
+
+        // Word deletion in English & Nepali including trailing spaces
+        val enText = "hello world   "
+        val enWordLen = TextEditingEngine.lastWordDeleteLength(enText)
+        assertEquals("hello ", enText.dropLast(enWordLen))
+
+        val neText = "नमस्ते नेपाल "
+        val neWordLen = TextEditingEngine.lastWordDeleteLength(neText)
+        assertEquals("नमस्ते ", neText.dropLast(neWordLen))
+
+        // Newline deletes only newline
+        assertEquals(1, TextEditingEngine.lastWordDeleteLength("hello\n"))
+
+        // Sentence deletion in English & Nepali (purna biram)
+        val enMulti = "First sentence. Second sentence"
+        val enSentenceLen = TextEditingEngine.lastSentenceDeleteLength(enMulti)
+        assertEquals("First sentence.", enMulti.dropLast(enSentenceLen))
+
+        val neMulti = "पहिलो वाक्य। दोस्रो वाक्य"
+        val neSentenceLen = TextEditingEngine.lastSentenceDeleteLength(neMulti)
+        assertEquals("पहिलो वाक्य।", neMulti.dropLast(neSentenceLen))
+    }
+
+    @Test
+    fun inputContextEngineDetectsFieldsAndProtectsSecureInputs() {
+        val emailInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            imeOptions = EditorInfo.IME_ACTION_NEXT
+        }
+        val emailCtx = InputContextEngine.analyze(emailInfo, smartContextEnabled = true)
+        assertEquals(InputContextKind.EMAIL, emailCtx.kind)
+        assertEquals(ImeEnterAction.NEXT, emailCtx.enterAction)
+        assertTrue(emailCtx.quickContextChips.contains("@"))
+        assertTrue(emailCtx.quickContextChips.contains(".com"))
+        assertFalse(emailCtx.isPasswordField)
+
+        val passwordInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE
+        }
+        val passwordCtx = InputContextEngine.analyze(passwordInfo, smartContextEnabled = true)
+        assertEquals(InputContextKind.PASSWORD, passwordCtx.kind)
+        assertEquals(ImeEnterAction.DONE, passwordCtx.enterAction)
+        assertTrue(passwordCtx.isPasswordField)
+        assertTrue(passwordCtx.isSecureField)
+        assertTrue(passwordCtx.disableLearning)
+        assertTrue(passwordCtx.disablePredictions)
+
+        val phoneInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_PHONE
+        }
+        val phoneCtx = InputContextEngine.analyze(phoneInfo, smartContextEnabled = true)
+        assertEquals(InputContextKind.PHONE, phoneCtx.kind)
+        assertTrue(phoneCtx.usesNumericKeypad)
+
+        val decimalInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val decimalCtx = InputContextEngine.analyze(decimalInfo, smartContextEnabled = true)
+        assertEquals(InputContextKind.DECIMAL, decimalCtx.kind)
+        assertTrue(decimalCtx.usesNumericKeypad)
+
+        val urlInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_GO
+        }
+        val urlCtx = InputContextEngine.analyze(urlInfo, smartContextEnabled = true)
+        assertEquals(InputContextKind.URL, urlCtx.kind)
+        assertEquals(ImeEnterAction.GO, urlCtx.enterAction)
+        assertTrue(urlCtx.quickContextChips.contains("https://"))
+
+        val searchInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        val searchCtx = InputContextEngine.analyze(searchInfo, smartContextEnabled = true)
+        assertEquals(InputContextKind.SEARCH, searchCtx.kind)
+        assertEquals(ImeEnterAction.SEARCH, searchCtx.enterAction)
+
+        val incognitoInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }
+        val incognitoCtx = InputContextEngine.analyze(incognitoInfo, smartContextEnabled = true)
+        assertTrue(incognitoCtx.isSecureField)
+        assertTrue(incognitoCtx.disableLearning)
+
+        val otpPreview = InputContextEngine.forPlaygroundPreview(InputContextKind.OTP)
+        assertEquals(InputContextKind.OTP, otpPreview.kind)
+        assertTrue(otpPreview.usesNumericKeypad)
+        assertTrue(otpPreview.disableLearning)
+    }
+
+    @Test
+    fun keyboardLayoutsAdaptToContextAndProvideAllNineLanguages() {
+        val phoneRows = KeyboardLayouts.getRowsForContext(
+            language = InputLanguageMode.ENGLISH,
+            layer = KeyboardLayer.ALPHA,
+            fieldContext = InputContextEngine.forPlaygroundPreview(InputContextKind.PHONE),
+            useNepaliDigits = false,
+            splitTablet = false
+        )
+        assertEquals(4, phoneRows.size)
+        assertTrue(phoneRows.flatten().any { it.output == "+" })
+        assertTrue(phoneRows.flatten().any { it.output == "*" })
+        assertTrue(phoneRows.flatten().any { it.output == "#" })
+
+        val emailRows = KeyboardLayouts.getRowsForContext(
+            language = InputLanguageMode.ENGLISH,
+            layer = KeyboardLayer.ALPHA,
+            fieldContext = InputContextEngine.forPlaygroundPreview(InputContextKind.EMAIL),
+            useNepaliDigits = false,
+            splitTablet = false
+        )
+        assertTrue(emailRows.last().any { it.output == "@" })
+
+        val urlRows = KeyboardLayouts.getRowsForContext(
+            language = InputLanguageMode.ENGLISH,
+            layer = KeyboardLayer.ALPHA,
+            fieldContext = InputContextEngine.forPlaygroundPreview(InputContextKind.URL),
+            useNepaliDigits = false,
+            splitTablet = false
+        )
+        assertTrue(urlRows.last().any { it.output == "/" })
+
+        // Verify all 9 InputLanguageMode layouts produce non-empty alpha rows with space + enter
+        for (mode in InputLanguageMode.entries) {
+            val rows = KeyboardLayouts.getRows(
+                language = mode,
+                layer = KeyboardLayer.ALPHA,
+                useNepaliDigits = false,
+                splitTablet = false
+            )
+            assertTrue("Expected >=4 rows for $mode", rows.size >= 4)
+            assertTrue(rows.last().any { it.type == KeyType.SPACE })
+            assertTrue(rows.last().any { it.type == KeyType.ENTER })
+        }
+
+        // Check French AZERTY starts with 'a' and German QWERTZ has 'z' on top row
+        val frenchTop = KeyboardLayouts.getRows(InputLanguageMode.FRENCH, KeyboardLayer.ALPHA, false, false).first()
+        assertEquals("a", frenchTop.first().label)
+        val germanTop = KeyboardLayouts.getRows(InputLanguageMode.GERMAN, KeyboardLayer.ALPHA, false, false).first()
+        assertEquals("z", germanTop[5].label)
+    }
+
+    @Test
+    fun gestureRecognitionEngineClassifiesBackspaceSwipeAndSpacebarSteps() {
+        assertEquals(
+            BackspaceGestureAction.SWIPE_WORD_DELETE,
+            GestureRecognitionEngine.classifyBackspaceDrag(
+                dxPx = -60f,
+                dyPx = 5f,
+                touchSlopPx = 16f,
+                swipeWordDeleteEnabled = true
+            )
+        )
+        assertEquals(
+            BackspaceGestureAction.NONE,
+            GestureRecognitionEngine.classifyBackspaceDrag(
+                dxPx = -60f,
+                dyPx = 5f,
+                touchSlopPx = 16f,
+                swipeWordDeleteEnabled = false
+            )
+        )
+        assertEquals(
+            BackspaceGestureAction.NONE,
+            GestureRecognitionEngine.classifyBackspaceDrag(
+                dxPx = -20f,
+                dyPx = 40f,
+                touchSlopPx = 16f,
+                swipeWordDeleteEnabled = true
+            )
+        )
+
+        val (steps, rem) = GestureRecognitionEngine.computeSpacebarCursorSteps(
+            deltaXPx = 60f,
+            accumPx = 0f,
+            stepThresholdPx = 26f
+        )
+        assertEquals(2, steps)
+        assertEquals(8f, rem, 0.01f)
+    }
+
+    @Test
+    fun previewInputBridgeSupportsSelectCutCopyPasteDeleteWordAndRedo() {
+        val bridge = PreviewInputBridge("Hello MindSparQ world")
+        bridge.deleteLastWord()
+        assertEquals("Hello MindSparQ ", bridge.textFieldValue.value.text)
+
+        bridge.undo()
+        assertEquals("Hello MindSparQ world", bridge.textFieldValue.value.text)
+        assertTrue(bridge.canRedo())
+
+        bridge.redo()
+        assertEquals("Hello MindSparQ ", bridge.textFieldValue.value.text)
+
+        bridge.selectAll()
+        bridge.cutSelected()
+        assertEquals("", bridge.textFieldValue.value.text)
+
+        bridge.pasteText()
+        assertEquals("Hello MindSparQ ", bridge.textFieldValue.value.text)
+
+        bridge.commitText("First sentence. Second sentence")
+        bridge.deleteLastSentence()
+        assertTrue(bridge.textFieldValue.value.text.endsWith("First sentence."))
+    }
+
+    @Test
+    fun appLocalizationFollowsStrictSingleLanguageRuleAcrossAllNineLanguages() {
+        val nativeNames = AppLanguage.entries.map { it.nativeName }.toSet()
+        assertEquals(AppLanguage.entries.size, nativeNames.size)
+
+        for (lang in AppLanguage.entries) {
+            val strings = resolveAppStrings(lang)
+            assertEquals(lang, strings.language)
+            assertTrue(strings.navHome.isNotBlank())
+            assertTrue(strings.next.isNotBlank())
+            assertTrue(strings.skip.isNotBlank())
+            assertTrue(strings.startUsing.isNotBlank())
+            assertTrue(strings.chooseLanguageTitle.isNotBlank())
+            assertTrue(strings.toolbarLabels.isNotEmpty())
+            assertTrue(strings.enterLabels.containsKey("SEARCH"))
+
+            // Ensure no old bilingual "X / Y" duplication remains
+            assertFalse(strings.navHome.contains(" / "))
+            assertFalse(strings.next.contains(" / "))
+            assertFalse(strings.skip.contains(" / "))
+            assertFalse(strings.startUsing.contains(" / "))
+        }
+    }
+
+    @Test
+    fun keyboardGeometryEngineConstrainsFloatingModeWidth() {
+        val standard = KeyboardGeometryEngine.resolve(
+            config = com.example.core.data.KeyboardConfigState(
+                keyboardWidthPercent = 1.0f,
+                floatingModeEnabled = false
+            ),
+            rowCount = 4,
+            availableWindowWidthDp = 420f
+        )
+        val floating = KeyboardGeometryEngine.resolve(
+            config = com.example.core.data.KeyboardConfigState(
+                keyboardWidthPercent = 1.0f,
+                floatingModeEnabled = true
+            ),
+            rowCount = 4,
+            availableWindowWidthDp = 420f
+        )
+        assertTrue(floating.boardWidthDp < standard.boardWidthDp)
+        assertTrue(floating.boardWidthDp <= 372f)
+    }
+
+    @Test
+    fun dictionaryEngineProvidesStarterSuggestionsForMultilingualLayouts() = runBlocking {
+        val engine = NepaliDictionaryEngine(FakePersonalDictionaryDao())
+
+        val hi = engine.getSuggestions("नम", null, InputLanguageMode.HINDI, mixedNepaliEnglish = false)
+        assertTrue(hi.any { it.word == "नमस्ते" })
+
+        val es = engine.getSuggestions("hol", null, InputLanguageMode.SPANISH, mixedNepaliEnglish = false)
+        assertTrue(es.any { it.word == "hola" })
+
+        val fr = engine.getSuggestions("bon", null, InputLanguageMode.FRENCH, mixedNepaliEnglish = false)
+        assertTrue(fr.any { it.word == "bonjour" })
+
+        val de = engine.getSuggestions("hal", null, InputLanguageMode.GERMAN, mixedNepaliEnglish = false)
+        assertTrue(de.any { it.word == "hallo" })
+
+        val ar = engine.getSuggestions("مر", null, InputLanguageMode.ARABIC, mixedNepaliEnglish = false)
+        assertTrue(ar.any { it.word == "مرحبا" })
+    }
+}

@@ -68,58 +68,81 @@ data class KeyboardPalette(
     val keyShadow: Color
 )
 
-fun resolveKeyboardPalette(config: KeyboardConfigState, systemDark: Boolean): KeyboardPalette {
-    val preset = if (config.dayNightAutoSwitch && systemDark && !config.themePreset.isDark &&
-        config.themePreset != ThemePresetId.CUSTOM
-    ) {
-        ThemePresetId.PROFESSIONAL_DARK
-    } else {
-        config.themePreset
+fun resolveIsDarkTheme(config: KeyboardConfigState, systemDark: Boolean): Boolean {
+    return when (config.dayNightMode) {
+        com.example.core.data.DayNightMode.DAY -> false
+        com.example.core.data.DayNightMode.NIGHT -> true
+        com.example.core.data.DayNightMode.SYSTEM -> systemDark
     }
+}
+
+fun resolveKeyboardPalette(config: KeyboardConfigState, systemDark: Boolean): KeyboardPalette {
+    val effectiveDark = resolveIsDarkTheme(config, systemDark)
+    val preset = when {
+        config.themePreset == ThemePresetId.CUSTOM -> ThemePresetId.CUSTOM
+        config.dayNightMode == com.example.core.data.DayNightMode.NIGHT && !config.themePreset.isDark ->
+            ThemePresetId.PROFESSIONAL_DARK
+        config.dayNightMode == com.example.core.data.DayNightMode.DAY && config.themePreset.isDark && config.themePreset != ThemePresetId.HIGH_CONTRAST ->
+            ThemePresetId.PROFESSIONAL_TEAL
+        config.dayNightAutoSwitch && effectiveDark && !config.themePreset.isDark ->
+            ThemePresetId.PROFESSIONAL_DARK
+        config.dayNightAutoSwitch && !effectiveDark && config.themePreset.isDark && config.themePreset != ThemePresetId.HIGH_CONTRAST ->
+            ThemePresetId.PROFESSIONAL_TEAL
+        else -> config.themePreset
+    }
+
+    val nightAccentOverride = if (preset == ThemePresetId.PROFESSIONAL_DARK) {
+        when (config.themePreset) {
+            ThemePresetId.OCEAN_BLUE, ThemePresetId.PURE_WHITE -> Color(0xFF60A5FA)
+            ThemePresetId.FOREST_GREEN -> Color(0xFF4ADE80)
+            ThemePresetId.MINIMAL_GREY -> Color(0xFF94A3B8)
+            else -> Color(0xFF2DD4BF)
+        }
+    } else null
 
     val base = when (preset) {
         ThemePresetId.PROFESSIONAL_TEAL -> KeyboardPalette(
-            boardBackground = Color(0xFFECF3F4),
+            boardBackground = Color(0xFFE9EFF2),
             keyBackground = Color(0xFFFFFFFF),
-            specialKeyBackground = Color(0xFFD5E6E7),
-            keyText = Color(0xFF0E2A2F),
-            keySubText = Color(0xFF4F6B70),
-            accent = Color(0xFF0B7A75),
+            specialKeyBackground = Color(0xFFD2DFE5),
+            keyText = Color(0xFF111C21),
+            keySubText = Color(0xFF546870),
+            accent = Color(0xFF0A7E78),
             onAccent = Color.White,
-            toolbarBackground = Color(0xFFE1ECEE),
-            keyShadow = Color(0x220B2B30)
+            toolbarBackground = Color(0xFFE1EAEE),
+            keyShadow = Color(0x2E0A1920)
         )
         ThemePresetId.PURE_WHITE -> KeyboardPalette(
-            boardBackground = Color(0xFFF6F7F9),
+            boardBackground = Color(0xFFF0F2F5),
             keyBackground = Color(0xFFFFFFFF),
-            specialKeyBackground = Color(0xFFE7EAEF),
-            keyText = Color(0xFF14181F),
-            keySubText = Color(0xFF5F6672),
-            accent = Color(0xFF1D6FE8),
+            specialKeyBackground = Color(0xFFDCE1E9),
+            keyText = Color(0xFF16191D),
+            keySubText = Color(0xFF5E6673),
+            accent = Color(0xFF1A73E8),
             onAccent = Color.White,
-            toolbarBackground = Color(0xFFEEF1F5),
-            keyShadow = Color(0x1C000000)
+            toolbarBackground = Color(0xFFE8ECF1),
+            keyShadow = Color(0x28000000)
         )
         ThemePresetId.PROFESSIONAL_DARK -> KeyboardPalette(
-            boardBackground = Color(0xFF0F1923),
-            keyBackground = Color(0xFF1E2D3B),
-            specialKeyBackground = Color(0xFF172330),
-            keyText = Color(0xFFEAF3F6),
-            keySubText = Color(0xFF8FA7B5),
-            accent = Color(0xFF2DD4BF),
-            onAccent = Color(0xFF042624),
-            toolbarBackground = Color(0xFF13202C),
-            keyShadow = Color(0x40000000)
+            boardBackground = Color(0xFF11161C),
+            keyBackground = Color(0xFF242D38),
+            specialKeyBackground = Color(0xFF1A222B),
+            keyText = Color(0xFFF1F5F9),
+            keySubText = Color(0xFF8C9BAE),
+            accent = nightAccentOverride ?: Color(0xFF2DD4BF),
+            onAccent = Color(0xFF05201E),
+            toolbarBackground = Color(0xFF161C24),
+            keyShadow = Color(0x55000000)
         )
         ThemePresetId.AMOLED_BLACK -> KeyboardPalette(
             boardBackground = Color(0xFF000000),
-            keyBackground = Color(0xFF16181C),
-            specialKeyBackground = Color(0xFF0F1114),
-            keyText = Color(0xFFF5F7FA),
-            keySubText = Color(0xFF8E96A4),
-            accent = Color(0xFF10B981),
+            keyBackground = Color(0xFF1B1E24),
+            specialKeyBackground = Color(0xFF111317),
+            keyText = Color(0xFFF8FAFC),
+            keySubText = Color(0xFF8E97A4),
+            accent = Color(0xFF34D399),
             onAccent = Color.Black,
-            toolbarBackground = Color(0xFF090A0C),
+            toolbarBackground = Color(0xFF08090B),
             keyShadow = Color(0x00000000)
         )
         ThemePresetId.OCEAN_BLUE -> KeyboardPalette(
@@ -131,7 +154,7 @@ fun resolveKeyboardPalette(config: KeyboardConfigState, systemDark: Boolean): Ke
             accent = Color(0xFF1D6FE8),
             onAccent = Color.White,
             toolbarBackground = Color(0xFFDCEAFB),
-            keyShadow = Color(0x200D2542)
+            keyShadow = Color(0x240D2542)
         )
         ThemePresetId.FOREST_GREEN -> KeyboardPalette(
             boardBackground = Color(0xFFE8F4EC),
@@ -142,7 +165,7 @@ fun resolveKeyboardPalette(config: KeyboardConfigState, systemDark: Boolean): Ke
             accent = Color(0xFF15803D),
             onAccent = Color.White,
             toolbarBackground = Color(0xFFDCF0E2),
-            keyShadow = Color(0x200C2B18)
+            keyShadow = Color(0x240C2B18)
         )
         ThemePresetId.MINIMAL_GREY -> KeyboardPalette(
             boardBackground = Color(0xFFECEEF1),
@@ -153,7 +176,7 @@ fun resolveKeyboardPalette(config: KeyboardConfigState, systemDark: Boolean): Ke
             accent = Color(0xFF334155),
             onAccent = Color.White,
             toolbarBackground = Color(0xFFE3E6EB),
-            keyShadow = Color(0x1E000000)
+            keyShadow = Color(0x22000000)
         )
         ThemePresetId.HIGH_CONTRAST -> KeyboardPalette(
             boardBackground = Color(0xFF000000),

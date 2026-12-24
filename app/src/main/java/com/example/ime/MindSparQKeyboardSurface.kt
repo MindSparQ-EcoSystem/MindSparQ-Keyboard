@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
@@ -51,7 +52,10 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Draw
@@ -68,6 +72,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PushPin
@@ -82,6 +87,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -140,6 +146,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.example.R
+import com.example.core.data.AppLanguage
+import com.example.core.data.AppStrings
 import com.example.core.data.BackgroundPresetId
 import com.example.core.data.FancyFontStyle
 import com.example.core.data.FontChoice
@@ -147,6 +155,7 @@ import com.example.core.data.InputLanguageMode
 import com.example.core.data.KeySoundProfile
 import com.example.core.data.KeyboardAlignment
 import com.example.core.data.KeyboardConfigState
+import com.example.core.data.LocalAppStrings
 import com.example.core.data.OneHandedMode
 import com.example.core.data.ToolbarActionId
 import com.example.core.di.AppContainer
@@ -190,11 +199,13 @@ enum class KeyboardPanel {
     EMOJI,
     FANCY_FONTS,
     CLIPBOARD,
+    EDITING,
     QUICK_TUNE,
     VOICE,
     HANDWRITING,
     TRANSLATE,
-    DICTIONARY
+    DICTIONARY,
+    LANGUAGE_PICKER
 }
 
 private enum class ShiftState { OFF, ON, CAPS_LOCK }
@@ -227,6 +238,7 @@ fun MindSparQKeyboardSurface(
     container: AppContainer,
     config: KeyboardConfigState,
     bridge: KeyboardActionBridge,
+    fieldContext: InputFieldContext = InputFieldContext.DEFAULT,
     isSensitiveField: Boolean = false,
     isPasswordField: Boolean = false,
     isInSystemIme: Boolean = false,
@@ -240,6 +252,7 @@ fun MindSparQKeyboardSurface(
 ) {
     val scope = rememberCoroutineScope()
     val hapticFallback = LocalHapticFeedback.current
+    val strings = LocalAppStrings.current
     val systemDark = isSystemInDarkTheme()
     val palette = remember(config, systemDark) { resolveKeyboardPalette(config, systemDark) }
     val keyFontFamily = remember(config.fontChoice) { fontFamilyForChoice(config.fontChoice) }
@@ -331,18 +344,25 @@ fun MindSparQKeyboardSurface(
         }
     }
 
-    fun cycleLanguage() {
-        val next = when (config.activeLanguage) {
-            InputLanguageMode.ENGLISH -> InputLanguageMode.ROMANIZED_NEPALI
-            InputLanguageMode.ROMANIZED_NEPALI -> InputLanguageMode.DEVANAGARI_UNICODE
-            InputLanguageMode.DEVANAGARI_UNICODE -> InputLanguageMode.TRADITIONAL_NEPALI
-            InputLanguageMode.TRADITIONAL_NEPALI -> InputLanguageMode.ENGLISH
-        }
+    fun selectLanguage(next: InputLanguageMode) {
         composingBuffer = ""
         bridge.finishComposingText()
         scope.launch {
-            container.preferences.update { it.copy(activeLanguage = next) }
+            container.preferences.update { cur ->
+                val syncedAppLang = if (cur.syncUiWithKeyboardLanguage) {
+                    mapInputModeToAppLanguage(next, cur.appLanguage)
+                } else {
+                    cur.appLanguage
+                }
+                cur.copy(activeLanguage = next, appLanguage = syncedAppLang)
+            }
         }
+    }
+
+    fun cycleLanguage() {
+        val entries = InputLanguageMode.entries
+        val next = entries[(entries.indexOf(config.activeLanguage) + 1) % entries.size]
+        selectLanguage(next)
     }
 
     fun commitWordAndReset(word: String, trailingSpace: Boolean) {
@@ -438,7 +458,8 @@ fun MindSparQKeyboardSurface(
                         if (config.autoPunctuation && before.endsWith(" ") && before.length >= 2 && before[before.length - 2].isLetterOrDigit()) {
                             bridge.deleteLastGrapheme()
                             val punc = if (config.activeLanguage == InputLanguageMode.DEVANAGARI_UNICODE ||
-                                config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI
+                                config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI ||
+                                config.activeLanguage == InputLanguageMode.HINDI
                             ) "। " else ". "
                             bridge.commitText(punc)
                         } else {
@@ -458,7 +479,7 @@ fun MindSparQKeyboardSurface(
                     } else composingBuffer
                     commitWordAndReset(word, trailingSpace = false)
                 }
-                bridge.sendEnter()
+                bridge.sendEnter(fieldContext.enterAction)
                 if (config.autoCapitalization && config.activeLanguage == InputLanguageMode.ENGLISH) {
                     shiftState = ShiftState.ON
                 }
@@ -512,16 +533,12 @@ fun MindSparQKeyboardSurface(
     }
 
     val containerAlignment = when {
+        config.floatingModeEnabled -> Alignment.BottomCenter
         config.oneHandedMode == OneHandedMode.LEFT -> Alignment.BottomStart
         config.oneHandedMode == OneHandedMode.RIGHT -> Alignment.BottomEnd
         config.alignment == KeyboardAlignment.LEFT -> Alignment.BottomStart
         config.alignment == KeyboardAlignment.RIGHT -> Alignment.BottomEnd
         else -> Alignment.BottomCenter
-    }
-
-    val effectiveWidthFraction = when {
-        config.oneHandedMode != OneHandedMode.OFF -> config.keyboardWidthPercent.coerceAtMost(0.84f)
-        else -> config.keyboardWidthPercent
     }
 
     BoxWithConstraints(
@@ -531,25 +548,44 @@ fun MindSparQKeyboardSurface(
             .background(Color.Transparent),
         contentAlignment = containerAlignment
     ) {
-        val numberRowPreview = if (config.showNumberRow && layer == KeyboardLayer.ALPHA) {
+        val effectiveContext = if (config.smartContextLayoutsEnabled) {
+            fieldContext
+        } else {
+            fieldContext.copy(kind = InputContextKind.NORMAL, quickContextChips = emptyList())
+        }
+        val showNumberStrip = config.showNumberRow &&
+            layer == KeyboardLayer.ALPHA &&
+            !effectiveContext.usesNumericKeypad
+        val numberRowPreview = if (showNumberStrip) {
             KeyboardLayouts.numberRow(
                 nepaliDigits = config.useNepaliNumeralsInDevanagari &&
                     (config.activeLanguage == InputLanguageMode.DEVANAGARI_UNICODE ||
-                        config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI)
+                        config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI ||
+                        config.activeLanguage == InputLanguageMode.HINDI)
             )
         } else null
-        val rowsPreview = remember(layer, config.activeLanguage, config.useNepaliNumeralsInDevanagari, config.splitTabletLayout) {
-            KeyboardLayouts.getRows(
+        val rowsPreview = remember(
+            layer,
+            config.activeLanguage,
+            config.useNepaliNumeralsInDevanagari,
+            config.splitTabletLayout,
+            effectiveContext,
+            strings.spaceLabel
+        ) {
+            KeyboardLayouts.getRowsForContext(
                 language = config.activeLanguage,
                 layer = layer,
+                fieldContext = effectiveContext,
                 useNepaliDigits = config.useNepaliNumeralsInDevanagari,
-                splitTablet = config.splitTabletLayout
+                splitTablet = config.splitTabletLayout,
+                spaceLabel = strings.spaceLabel
             )
         }
         val activeRows = if (numberRowPreview != null) listOf(numberRowPreview) + rowsPreview else rowsPreview
         val showTraditionalQuickBar = config.activeLanguage == InputLanguageMode.TRADITIONAL_NEPALI &&
             layer == KeyboardLayer.ALPHA &&
-            activePanel == KeyboardPanel.NONE
+            activePanel == KeyboardPanel.NONE &&
+            !effectiveContext.usesNumericKeypad
         val geometry = remember(config, activeRows.size, maxWidth, showTraditionalQuickBar) {
             KeyboardGeometryEngine.resolve(
                 config = config,
@@ -558,15 +594,30 @@ fun MindSparQKeyboardSurface(
                 extraQuickStripDp = if (showTraditionalQuickBar) 30f else 0f
             )
         }
+        val boardShape = if (config.floatingModeEnabled) {
+            RoundedCornerShape(config.keyboardRadiusDp.coerceAtLeast(16f).dp)
+        } else {
+            RoundedCornerShape(topStart = config.keyboardRadiusDp.dp, topEnd = config.keyboardRadiusDp.dp)
+        }
 
         Surface(
             modifier = Modifier
                 .width(geometry.boardWidthDp.dp)
-                .padding(horizontal = config.horizontalMarginDp.dp)
-                .clip(RoundedCornerShape(topStart = config.keyboardRadiusDp.dp, topEnd = config.keyboardRadiusDp.dp))
+                .padding(
+                    start = config.horizontalMarginDp.dp,
+                    end = config.horizontalMarginDp.dp,
+                    bottom = if (config.floatingModeEnabled) 10.dp else 0.dp
+                )
+                .then(if (config.floatingModeEnabled) Modifier.shadow(10.dp, boardShape) else Modifier)
+                .clip(boardShape)
+                .then(
+                    if (config.floatingModeEnabled) {
+                        Modifier.border(1.dp, palette.accent.copy(alpha = 0.28f), boardShape)
+                    } else Modifier
+                )
                 .testTag("mindsparq_keyboard_surface"),
             color = palette.boardBackground,
-            shape = RoundedCornerShape(topStart = config.keyboardRadiusDp.dp, topEnd = config.keyboardRadiusDp.dp)
+            shape = boardShape
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Wallpaper / Custom Gallery Photo Backdrop Layer
@@ -636,6 +687,7 @@ fun MindSparQKeyboardSurface(
                     SmartToolbarRow(
                         config = config,
                         palette = palette,
+                        strings = strings,
                         activePanel = activePanel,
                         isSensitiveField = isSensitiveField,
                         canUndo = bridge.canUndo(),
@@ -654,6 +706,8 @@ fun MindSparQKeyboardSurface(
                                     if (activePanel == KeyboardPanel.FANCY_FONTS) KeyboardPanel.NONE else KeyboardPanel.FANCY_FONTS
                                 ToolbarActionId.CLIPBOARD -> activePanel =
                                     if (activePanel == KeyboardPanel.CLIPBOARD) KeyboardPanel.NONE else KeyboardPanel.CLIPBOARD
+                                ToolbarActionId.EDITING -> activePanel =
+                                    if (activePanel == KeyboardPanel.EDITING) KeyboardPanel.NONE else KeyboardPanel.EDITING
                                 ToolbarActionId.QUICK_TUNE -> activePanel =
                                     if (activePanel == KeyboardPanel.QUICK_TUNE) KeyboardPanel.NONE else KeyboardPanel.QUICK_TUNE
                                 ToolbarActionId.TRANSLATE -> activePanel =
@@ -679,24 +733,33 @@ fun MindSparQKeyboardSurface(
                         }
                     )
 
-                    // 2. Prediction / Quick Math / Active Fancy Font / Privacy Strip
+                    // 2. Prediction / Context Chips / Quick Math / Active Fancy Font / Privacy Strip
                     PredictionStrip(
                         palette = palette,
+                        strings = strings,
                         isPasswordField = isPasswordField,
                         isSensitiveField = isSensitiveField,
                         incognitoMode = config.incognitoMode,
                         suggestions = suggestions,
                         emojiCombos = emojiCombos,
+                        contextChips = effectiveContext.quickContextChips,
                         mathResult = mathResult,
                         activeLanguage = config.activeLanguage,
                         fancyFontStyle = config.fancyFontStyle,
-                        onCycleLanguage = {
+                        onOpenLanguagePicker = {
                             triggerFeedback(isSpecial = true)
-                            cycleLanguage()
+                            activePanel = if (activePanel == KeyboardPanel.LANGUAGE_PICKER) KeyboardPanel.NONE else KeyboardPanel.LANGUAGE_PICKER
                         },
                         onOpenFancyFonts = {
                             triggerFeedback(isSpecial = true)
                             activePanel = if (activePanel == KeyboardPanel.FANCY_FONTS) KeyboardPanel.NONE else KeyboardPanel.FANCY_FONTS
+                        },
+                        onSelectContextChip = { token ->
+                            triggerFeedback(isSpecial = false)
+                            if (composingBuffer.isNotEmpty()) {
+                                commitWordAndReset(composingBuffer, trailingSpace = false)
+                            }
+                            bridge.commitText(token)
                         },
                         onSelectMath = { ans ->
                             triggerFeedback(isSpecial = false)
@@ -719,11 +782,17 @@ fun MindSparQKeyboardSurface(
                             container = container,
                             config = config,
                             palette = palette,
+                            strings = strings,
                             bridge = bridge,
                             isSensitiveField = isSensitiveField,
                             isInSystemIme = isInSystemIme,
                             voiceController = voiceController,
                             voiceState = voiceState,
+                            onSelectLanguage = { mode ->
+                                selectLanguage(mode)
+                                activePanel = KeyboardPanel.NONE
+                            },
+                            onSwitchSystemIme = onSwitchSystemIme,
                             onClose = { activePanel = KeyboardPanel.NONE },
                             onSwitchPanel = { next -> activePanel = next },
                             onOpenSettingsApp = onOpenSettingsApp,
@@ -812,14 +881,40 @@ fun MindSparQKeyboardSurface(
                             verticalArrangement = Arrangement.spacedBy(vSpacing)
                         ) {
                             activeRows.forEach { row ->
+                                val isNineCharRow = !config.splitTabletLayout &&
+                                    row.size == 9 &&
+                                    row.all { it.type == KeyType.CHAR }
+                                val isSevenCharActionRow = !config.splitTabletLayout &&
+                                    row.size == 9 &&
+                                    (row.first().type == KeyType.SHIFT || row.first().type == KeyType.MODE_SYMBOLS) &&
+                                    row.last().type == KeyType.BACKSPACE
+
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(hSpacing)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(geometry.rowSlotHeightDp.dp)
+                                        .then(
+                                            if (isNineCharRow) {
+                                                Modifier.padding(horizontal = geometry.nineKeyRowSideInsetDp.dp)
+                                            } else Modifier
+                                        ),
+                                    horizontalArrangement = Arrangement.spacedBy(hSpacing),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    row.forEach { spec ->
+                                    row.forEachIndexed { index, spec ->
                                         if (spec.type == KeyType.SPACER) {
                                             Spacer(modifier = Modifier.weight(spec.weight))
                                         } else {
+                                            val widthModifier = if (isSevenCharActionRow && (index == 0 || index == row.lastIndex)) {
+                                                Modifier.width(geometry.sevenKeySideActionWidthDp.dp)
+                                            } else if (isNineCharRow || isSevenCharActionRow) {
+                                                Modifier.weight(1f)
+                                            } else {
+                                                Modifier.weight(spec.weight)
+                                            }
+                                            val enterActionText = if (spec.type == KeyType.ENTER && effectiveContext.enterAction != ImeEnterAction.ENTER) {
+                                                strings.enterLabels[effectiveContext.enterAction.name]
+                                            } else null
                                             KeyboardKeyItem(
                                                 spec = spec,
                                                 shiftState = shiftState,
@@ -827,8 +922,8 @@ fun MindSparQKeyboardSurface(
                                                 keyFontFamily = keyFontFamily,
                                                 config = config,
                                                 geometry = geometry,
-                                                modifier = Modifier
-                                                    .weight(spec.weight)
+                                                enterActionLabel = enterActionText,
+                                                modifier = widthModifier
                                                     .onGloballyPositioned { coords ->
                                                         if (spec.type == KeyType.CHAR && spec.label.length == 1) {
                                                             val containerCoords = gridCoordinates
@@ -852,9 +947,22 @@ fun MindSparQKeyboardSurface(
                                                     if (spec.alternates.isNotEmpty()) {
                                                         activeLongPressKey = spec
                                                     } else if (spec.type == KeyType.LANGUAGE_SWITCH) {
-                                                        onSwitchSystemIme()
+                                                        activePanel = KeyboardPanel.LANGUAGE_PICKER
                                                     } else if (spec.type == KeyType.BACKSPACE) {
-                                                        bridge.deleteLastGrapheme()
+                                                        if (composingBuffer.isNotEmpty()) {
+                                                            handleKeyTap(spec)
+                                                        } else {
+                                                            bridge.deleteLastGrapheme()
+                                                        }
+                                                    }
+                                                },
+                                                onBackspaceSwipeWordDelete = {
+                                                    triggerFeedback(isSpecial = true)
+                                                    if (composingBuffer.isNotEmpty()) {
+                                                        composingBuffer = ""
+                                                        bridge.commitText("")
+                                                    } else {
+                                                        bridge.deleteLastWord()
                                                     }
                                                 },
                                                 onSpaceDragDelta = { chars ->
@@ -921,6 +1029,7 @@ fun MindSparQKeyboardSurface(
 private fun SmartToolbarRow(
     config: KeyboardConfigState,
     palette: KeyboardPalette,
+    strings: AppStrings,
     activePanel: KeyboardPanel,
     isSensitiveField: Boolean,
     canUndo: Boolean,
@@ -953,6 +1062,7 @@ private fun SmartToolbarRow(
             config.enabledToolbarActions
                 .filter { it != ToolbarActionId.SETTINGS }
                 .forEach { action ->
+                    val actionLabel = strings.toolbarLabels[action] ?: action.label
                     val selected = when (action) {
                         ToolbarActionId.AI_ASSISTANT, ToolbarActionId.WRITING_TOOLS -> activePanel == KeyboardPanel.AI_WRITING
                         ToolbarActionId.VOICE -> activePanel == KeyboardPanel.VOICE
@@ -960,6 +1070,7 @@ private fun SmartToolbarRow(
                         ToolbarActionId.EMOJI -> activePanel == KeyboardPanel.EMOJI
                         ToolbarActionId.FANCY_FONTS -> activePanel == KeyboardPanel.FANCY_FONTS
                         ToolbarActionId.CLIPBOARD -> activePanel == KeyboardPanel.CLIPBOARD
+                        ToolbarActionId.EDITING -> activePanel == KeyboardPanel.EDITING
                         ToolbarActionId.QUICK_TUNE -> activePanel == KeyboardPanel.QUICK_TUNE
                         ToolbarActionId.TRANSLATE -> activePanel == KeyboardPanel.TRANSLATE
                         ToolbarActionId.DICTIONARY -> activePanel == KeyboardPanel.DICTIONARY
@@ -972,6 +1083,7 @@ private fun SmartToolbarRow(
                         ToolbarActionId.EMOJI -> Icons.Default.EmojiEmotions
                         ToolbarActionId.FANCY_FONTS -> Icons.Default.TextFields
                         ToolbarActionId.CLIPBOARD -> Icons.Default.ContentPaste
+                        ToolbarActionId.EDITING -> Icons.Default.OpenWith
                         ToolbarActionId.QUICK_TUNE -> Icons.Default.FormatSize
                         ToolbarActionId.TRANSLATE -> Icons.Default.Translate
                         ToolbarActionId.WRITING_TOOLS -> Icons.Default.EditNote
@@ -992,14 +1104,14 @@ private fun SmartToolbarRow(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(
                                 imageVector = icon,
-                                contentDescription = action.label,
+                                contentDescription = actionLabel,
                                 tint = if (!enabled) palette.keySubText.copy(alpha = 0.35f)
                                 else if (selected) palette.accent else palette.keyText,
                                 modifier = Modifier.size(iconSize)
                             )
-                            if (selected || action == ToolbarActionId.AI_ASSISTANT || action == ToolbarActionId.QUICK_TUNE || action == ToolbarActionId.HANDWRITING) {
+                            if (selected || action == ToolbarActionId.AI_ASSISTANT || action == ToolbarActionId.QUICK_TUNE || action == ToolbarActionId.EDITING || action == ToolbarActionId.HANDWRITING) {
                                 Text(
-                                    text = action.label,
+                                    text = actionLabel,
                                     fontSize = labelSize,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (selected) palette.accent else palette.keySubText
@@ -1012,7 +1124,7 @@ private fun SmartToolbarRow(
 
         if (canUndo) {
             IconButton(onClick = onUndo, modifier = Modifier.size(trailingSize)) {
-                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo AI edit", tint = palette.accent, modifier = Modifier.size(iconSize))
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = strings.undo, tint = palette.accent, modifier = Modifier.size(iconSize))
             }
         }
 
@@ -1024,7 +1136,7 @@ private fun SmartToolbarRow(
         ) {
             Icon(
                 imageVector = Icons.Default.VisibilityOff,
-                contentDescription = "Toggle Incognito Mode",
+                contentDescription = "Incognito",
                 tint = if (config.incognitoMode) palette.accent else palette.keySubText,
                 modifier = Modifier.size(iconSize)
             )
@@ -1038,7 +1150,7 @@ private fun SmartToolbarRow(
         ) {
             Icon(
                 imageVector = Icons.Default.Settings,
-                contentDescription = "Open Keyboard Settings",
+                contentDescription = strings.settings,
                 tint = palette.accent,
                 modifier = Modifier.size(iconSize)
             )
@@ -1049,16 +1161,19 @@ private fun SmartToolbarRow(
 @Composable
 private fun PredictionStrip(
     palette: KeyboardPalette,
+    strings: AppStrings,
     isPasswordField: Boolean,
     isSensitiveField: Boolean,
     incognitoMode: Boolean,
     suggestions: List<WordSuggestion>,
     emojiCombos: List<String>,
+    contextChips: List<String>,
     mathResult: String?,
     activeLanguage: InputLanguageMode,
     fancyFontStyle: FancyFontStyle,
-    onCycleLanguage: () -> Unit,
+    onOpenLanguagePicker: () -> Unit,
     onOpenFancyFonts: () -> Unit,
+    onSelectContextChip: (String) -> Unit,
     onSelectMath: (String) -> Unit,
     onSelectSuggestion: (WordSuggestion) -> Unit,
     onSelectEmojiCombo: (String) -> Unit
@@ -1074,9 +1189,9 @@ private fun PredictionStrip(
     ) {
         when {
             isPasswordField || isSensitiveField -> {
-                Icon(Icons.Default.Lock, contentDescription = "Protected field", tint = palette.accent, modifier = Modifier.size(14.dp))
+                Icon(Icons.Default.Lock, contentDescription = strings.protectedFieldBanner, tint = palette.accent, modifier = Modifier.size(14.dp))
                 Text(
-                    text = "Protected field — no learning, clipboard, or AI transmission",
+                    text = strings.protectedFieldBanner,
                     fontSize = 11.sp,
                     color = palette.keySubText,
                     maxLines = 1,
@@ -1084,9 +1199,9 @@ private fun PredictionStrip(
                 )
             }
             incognitoMode -> {
-                Icon(Icons.Default.VisibilityOff, contentDescription = "Incognito", tint = palette.accent, modifier = Modifier.size(14.dp))
+                Icon(Icons.Default.VisibilityOff, contentDescription = strings.incognitoFieldBanner, tint = palette.accent, modifier = Modifier.size(14.dp))
                 Text(
-                    text = "Incognito typing active • History & learning paused",
+                    text = strings.incognitoFieldBanner,
                     fontSize = 11.sp,
                     color = palette.keySubText,
                     maxLines = 1,
@@ -1098,7 +1213,7 @@ private fun PredictionStrip(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(palette.accent.copy(alpha = 0.16f))
-                        .clickable { onCycleLanguage() }
+                        .clickable { onOpenLanguagePicker() }
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                         .testTag("prediction_lang_badge")
                 ) {
@@ -1130,6 +1245,23 @@ private fun PredictionStrip(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    items(contextChips) { chipToken ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.accent.copy(alpha = 0.16f))
+                                .clickable { onSelectContextChip(chipToken) }
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                .testTag("context_chip_$chipToken")
+                        ) {
+                            Text(
+                                text = chipToken,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent
+                            )
+                        }
+                    }
                     if (mathResult != null) {
                         item {
                             Box(
@@ -1187,10 +1319,12 @@ private fun KeyboardKeyItem(
     keyFontFamily: androidx.compose.ui.text.font.FontFamily,
     config: KeyboardConfigState,
     geometry: ResolvedKeyboardGeometry,
+    enterActionLabel: String? = null,
     modifier: Modifier = Modifier,
     onPressDown: () -> Unit,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
+    onBackspaceSwipeWordDelete: () -> Unit = {},
     onSpaceDragDelta: (Int) -> Unit
 ) {
     val density = LocalDensity.current
@@ -1253,17 +1387,24 @@ private fun KeyboardKeyItem(
             .then(
                 when {
                     config.highContrastKeys -> Modifier.border(1.dp, palette.keyText.copy(alpha = 0.55f), shape)
-                    isPressed -> Modifier.border(1.dp, palette.accent.copy(alpha = 0.45f), shape)
-                    else -> Modifier.border(0.6.dp, palette.keyShadow.copy(alpha = 0.28f), shape)
+                    isPressed -> Modifier.border(1.dp, palette.accent.copy(alpha = 0.55f), shape)
+                    palette.keyText.luminance() > 0.5f -> Modifier.border(0.75.dp, Color.White.copy(alpha = 0.08f), shape)
+                    else -> Modifier.border(0.75.dp, palette.keyShadow.copy(alpha = 0.25f), shape)
                 }
             )
-            .pointerInput(spec, shiftState, config.spacebarCursorControl) {
+            .pointerInput(
+                spec,
+                shiftState,
+                config.spacebarCursorControl,
+                config.backspaceSwipeWordDelete,
+                config.backspaceRepeatIntervalMs
+            ) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
                     onPressDown()
 
-                    val longPressTimeoutMs = if (spec.type == KeyType.BACKSPACE) 340L else 420L
+                    val longPressTimeoutMs = if (spec.type == KeyType.BACKSPACE) 320L else 420L
                     val startTime = System.currentTimeMillis()
                     var longPressFired = false
                     var cancelledByDrag = false
@@ -1279,9 +1420,15 @@ private fun KeyboardKeyItem(
                             isPressed = false
                             onLongPress()
                             if (spec.type == KeyType.BACKSPACE) {
+                                var repeatCount = 0
                                 while (true) {
-                                    val rep = withTimeoutOrNull(75L) { awaitPointerEvent() }
+                                    val delayMs = TextEditingEngine.repeatDelayMs(
+                                        baseIntervalMs = config.backspaceRepeatIntervalMs,
+                                        repeatCount = repeatCount
+                                    )
+                                    val rep = withTimeoutOrNull(delayMs) { awaitPointerEvent() }
                                     if (rep == null) {
+                                        repeatCount++
                                         onPressDown()
                                         onLongPress()
                                     } else {
@@ -1316,12 +1463,31 @@ private fun KeyboardKeyItem(
                                 cancelledByDrag = true
                                 isPressed = false
                                 change.consume()
-                                spaceDragAccum += dx
-                                val steps = (spaceDragAccum / 26f).toInt()
+                                val (steps, rem) = GestureRecognitionEngine.computeSpacebarCursorSteps(dx, spaceDragAccum)
+                                spaceDragAccum = rem
                                 if (steps != 0) {
-                                    spaceDragAccum -= steps * 26f
                                     onSpaceDragDelta(steps)
                                 }
+                            }
+                        } else if (spec.type == KeyType.BACKSPACE && config.backspaceSwipeWordDelete) {
+                            val delta = change.position - down.position
+                            val action = GestureRecognitionEngine.classifyBackspaceDrag(
+                                dxPx = delta.x,
+                                dyPx = delta.y,
+                                touchSlopPx = viewConfiguration.touchSlop,
+                                swipeWordDeleteEnabled = true
+                            )
+                            if (action == BackspaceGestureAction.SWIPE_WORD_DELETE) {
+                                cancelledByDrag = true
+                                isPressed = false
+                                change.consume()
+                                onBackspaceSwipeWordDelete()
+                                while (true) {
+                                    val upEv = awaitPointerEvent()
+                                    val ch = upEv.changes.firstOrNull { it.id == down.id } ?: upEv.changes.firstOrNull()
+                                    if (ch == null || !ch.pressed) break
+                                }
+                                break
                             }
                         } else if (totalDist > viewConfiguration.touchSlop * 1.4f) {
                             cancelledByDrag = true
@@ -1386,12 +1552,26 @@ private fun KeyboardKeyItem(
                 tint = textColor,
                 modifier = Modifier.size(actionIconDp)
             )
-            KeyType.ENTER -> Icon(
-                Icons.AutoMirrored.Filled.KeyboardReturn,
-                contentDescription = "Enter",
-                tint = textColor,
-                modifier = Modifier.size(actionIconDp)
-            )
+            KeyType.ENTER -> {
+                if (!enterActionLabel.isNullOrBlank()) {
+                    Text(
+                        text = enterActionLabel,
+                        color = textColor,
+                        fontFamily = keyFontFamily,
+                        fontSize = (geometry.actionLabelFontSizeSp * 0.96f).coerceIn(10.5f, 15f).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardReturn,
+                        contentDescription = "Enter",
+                        tint = textColor,
+                        modifier = Modifier.size(actionIconDp)
+                    )
+                }
+            }
             KeyType.SHIFT -> Icon(
                 Icons.Default.KeyboardCapslock,
                 contentDescription = "Shift",
@@ -1408,8 +1588,7 @@ private fun KeyboardKeyItem(
                 val isActionText = spec.type == KeyType.SPACE || spec.type == KeyType.MODE_SYMBOLS || spec.type == KeyType.MODE_ALPHA
                 val baseFontSp = if (isActionText) geometry.actionLabelFontSizeSp else geometry.alphabetFontSizeSp
                 val fittedFontSp = when {
-                    !isActionText && displayText.length >= 2 -> (baseFontSp * 0.84f).coerceAtLeast(11.5f)
-                    !isActionText && maxWidth < 33.dp -> baseFontSp.coerceAtMost(maxWidth.value * 0.56f)
+                    !isActionText && displayText.length >= 2 -> (baseFontSp * 0.82f).coerceAtLeast(11.5f)
                     isActionText && displayText.length >= 4 && maxWidth < 46.dp -> baseFontSp.coerceAtMost(11.5f)
                     else -> baseFontSp
                 }
@@ -1436,9 +1615,7 @@ private fun KeyboardKeyItem(
                         fontWeight = if (config.boldKeyLabels) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(top = if (!activeSubLabel.isNullOrBlank()) 4.dp else 0.dp)
+                        modifier = Modifier.align(Alignment.Center)
                     )
                 }
             }
@@ -1476,11 +1653,11 @@ private fun PanelBackHeader(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back to Keyboard",
+                    contentDescription = LocalAppStrings.current.back,
                     tint = palette.accent,
                     modifier = Modifier.size(16.dp)
                 )
-                Text("Back", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                Text(LocalAppStrings.current.back, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
             }
         }
         Text(
@@ -1522,11 +1699,14 @@ private fun InlineKeyboardPanel(
     container: AppContainer,
     config: KeyboardConfigState,
     palette: KeyboardPalette,
+    strings: AppStrings,
     bridge: KeyboardActionBridge,
     isSensitiveField: Boolean,
     isInSystemIme: Boolean,
     voiceController: VoiceInputController?,
     voiceState: VoiceUiState,
+    onSelectLanguage: (InputLanguageMode) -> Unit,
+    onSwitchSystemIme: () -> Unit,
     onClose: () -> Unit,
     onSwitchPanel: (KeyboardPanel) -> Unit,
     onOpenSettingsApp: (String) -> Unit,
@@ -1593,6 +1773,15 @@ private fun InlineKeyboardPanel(
                 onResizePanel = cyclePanelSize,
                 onClose = onClose
             )
+            KeyboardPanel.EDITING -> InlineEditingPanel(
+                container = container,
+                config = config,
+                palette = palette,
+                strings = strings,
+                bridge = bridge,
+                onResizePanel = cyclePanelSize,
+                onClose = onClose
+            )
             KeyboardPanel.QUICK_TUNE -> InlineQuickTunePanel(
                 container = container,
                 config = config,
@@ -1639,6 +1828,17 @@ private fun InlineKeyboardPanel(
                 palette = palette,
                 bridge = bridge,
                 isInSystemIme = isInSystemIme,
+                onOpenSettingsApp = onOpenSettingsApp,
+                onResizePanel = cyclePanelSize,
+                onClose = onClose
+            )
+            KeyboardPanel.LANGUAGE_PICKER -> InlineLanguagePickerPanel(
+                config = config,
+                palette = palette,
+                strings = strings,
+                isInSystemIme = isInSystemIme,
+                onSelectLanguage = onSelectLanguage,
+                onSwitchSystemIme = onSwitchSystemIme,
                 onOpenSettingsApp = onOpenSettingsApp,
                 onResizePanel = cyclePanelSize,
                 onClose = onClose
@@ -2386,10 +2586,11 @@ private fun InlineQuickTunePanel(
                     onMinus = {
                         scope.launch {
                             container.preferences.update { cur ->
-                                KeyboardGeometryEngine.applyKeyHeightChange(
-                                    current = cur,
-                                    newKeyHeightDp = cur.keyHeightDp - 3f,
-                                    activeRowCount = if (cur.showNumberRow) 5 else 4
+                                cur.copy(
+                                    keyHeightDp = (cur.keyHeightDp - 3f).coerceIn(
+                                        KeyboardGeometryEngine.MIN_ROW_HEIGHT_DP,
+                                        KeyboardGeometryEngine.MAX_ROW_HEIGHT_DP
+                                    )
                                 )
                             }
                         }
@@ -2397,10 +2598,11 @@ private fun InlineQuickTunePanel(
                     onPlus = {
                         scope.launch {
                             container.preferences.update { cur ->
-                                KeyboardGeometryEngine.applyKeyHeightChange(
-                                    current = cur,
-                                    newKeyHeightDp = cur.keyHeightDp + 3f,
-                                    activeRowCount = if (cur.showNumberRow) 5 else 4
+                                cur.copy(
+                                    keyHeightDp = (cur.keyHeightDp + 3f).coerceIn(
+                                        KeyboardGeometryEngine.MIN_ROW_HEIGHT_DP,
+                                        KeyboardGeometryEngine.MAX_ROW_HEIGHT_DP
+                                    )
                                 )
                             }
                         }
@@ -2415,10 +2617,11 @@ private fun InlineQuickTunePanel(
                     onMinus = {
                         scope.launch {
                             container.preferences.update { cur ->
-                                KeyboardGeometryEngine.applyKeyboardHeightChange(
-                                    current = cur,
-                                    newKeyboardHeightDp = cur.keyboardHeightDp - 18f,
-                                    activeRowCount = if (cur.showNumberRow) 5 else 4
+                                cur.copy(
+                                    keyboardHeightDp = (cur.keyboardHeightDp - 18f).coerceIn(
+                                        KeyboardGeometryEngine.MIN_BOARD_HEIGHT_DP,
+                                        460f
+                                    )
                                 )
                             }
                         }
@@ -2426,10 +2629,11 @@ private fun InlineQuickTunePanel(
                     onPlus = {
                         scope.launch {
                             container.preferences.update { cur ->
-                                KeyboardGeometryEngine.applyKeyboardHeightChange(
-                                    current = cur,
-                                    newKeyboardHeightDp = cur.keyboardHeightDp + 18f,
-                                    activeRowCount = if (cur.showNumberRow) 5 else 4
+                                cur.copy(
+                                    keyboardHeightDp = (cur.keyboardHeightDp + 18f).coerceIn(
+                                        KeyboardGeometryEngine.MIN_BOARD_HEIGHT_DP,
+                                        460f
+                                    )
                                 )
                             }
                         }
@@ -3566,3 +3770,229 @@ private fun InlineDictionaryPanel(
         }
     }
 }
+
+@Composable
+private fun InlineEditingPanel(
+    container: AppContainer,
+    config: KeyboardConfigState,
+    palette: KeyboardPalette,
+    strings: AppStrings,
+    bridge: KeyboardActionBridge,
+    onResizePanel: () -> Unit,
+    onClose: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PanelBackHeader(
+            title = strings.editingPanelTitle,
+            palette = palette,
+            onBack = onClose,
+            onResizePanel = onResizePanel
+        ) {
+            FilterChip(
+                selected = config.floatingModeEnabled,
+                onClick = {
+                    scope.launch { container.preferences.update { it.copy(floatingModeEnabled = !it.floatingModeEnabled) } }
+                },
+                leadingIcon = { Icon(Icons.Default.CloseFullscreen, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                label = { Text(strings.floatingMode, fontSize = 10.sp) }
+            )
+        }
+
+        // Row 1: Clipboard & Selection Operations
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EditingActionTile(strings.selectAll, Icons.Default.SelectAll, palette, Modifier.weight(1f)) { bridge.selectAll() }
+            EditingActionTile(strings.cut, Icons.Default.ContentCut, palette, Modifier.weight(1f)) { bridge.cutSelected() }
+            EditingActionTile(strings.copy, Icons.Default.ContentCopy, palette, Modifier.weight(1f)) { bridge.copySelected() }
+            EditingActionTile(strings.paste, Icons.Default.ContentPaste, palette, Modifier.weight(1f)) { bridge.pasteText() }
+        }
+
+        // Row 2: Cursor Precision + Word/Sentence Deletion
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EditingActionTile("←", Icons.Default.KeyboardArrowLeft, palette, Modifier.weight(1f)) { bridge.moveCursorBy(-1) }
+            EditingActionTile("→", Icons.Default.KeyboardArrowRight, palette, Modifier.weight(1f)) { bridge.moveCursorBy(1) }
+            EditingActionTile(strings.deleteWord, Icons.AutoMirrored.Filled.Backspace, palette, Modifier.weight(1.2f)) { bridge.deleteLastWord() }
+            EditingActionTile(strings.deleteSentence, Icons.Default.DeleteSweep, palette, Modifier.weight(1.2f)) { bridge.deleteLastSentence() }
+        }
+
+        // Row 3: History + Date Quick Insert
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EditingActionTile(
+                label = strings.undo,
+                icon = Icons.AutoMirrored.Filled.Undo,
+                palette = palette,
+                modifier = Modifier.weight(1f),
+                enabled = bridge.canUndo()
+            ) { bridge.undo() }
+            EditingActionTile(
+                label = strings.redo,
+                icon = Icons.AutoMirrored.Filled.Redo,
+                palette = palette,
+                modifier = Modifier.weight(1f),
+                enabled = bridge.canRedo()
+            ) { bridge.redo() }
+            EditingActionTile(
+                label = "BS Date",
+                icon = Icons.Default.CalendarToday,
+                palette = palette,
+                modifier = Modifier.weight(1f)
+            ) {
+                val (bsNp, _) = NepaliUnicodeUtils.toBikramSambat()
+                bridge.commitText("$bsNp ")
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditingActionTile(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    palette: KeyboardPalette,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (enabled) palette.keyBackground else palette.keyBackground.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.75.dp, palette.accent.copy(alpha = if (enabled) 0.28f else 0.10f)),
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (enabled) palette.accent else palette.keySubText.copy(alpha = 0.45f),
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) palette.keyText else palette.keySubText.copy(alpha = 0.45f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineLanguagePickerPanel(
+    config: KeyboardConfigState,
+    palette: KeyboardPalette,
+    strings: AppStrings,
+    isInSystemIme: Boolean,
+    onSelectLanguage: (InputLanguageMode) -> Unit,
+    onSwitchSystemIme: () -> Unit,
+    onOpenSettingsApp: (String) -> Unit,
+    onResizePanel: () -> Unit,
+    onClose: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        PanelBackHeader(
+            title = strings.switchLanguage,
+            palette = palette,
+            onBack = onClose,
+            onResizePanel = onResizePanel
+        ) {
+            if (isInSystemIme) {
+                OutlinedButton(
+                    onClick = onSwitchSystemIme,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(26.dp)
+                ) {
+                    Text(strings.switchKeyboard, fontSize = 10.sp, color = palette.accent)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onOpenSettingsApp("language_nepali") },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(26.dp)
+                ) {
+                    Text(strings.settings, fontSize = 10.sp, color = palette.accent)
+                }
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 8.dp)
+        ) {
+            items(InputLanguageMode.entries) { mode ->
+                val selected = config.activeLanguage == mode
+                Surface(
+                    color = if (selected) palette.accent.copy(alpha = 0.22f) else palette.keyBackground,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 0.75.dp,
+                        color = if (selected) palette.accent else palette.keySubText.copy(alpha = 0.2f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectLanguage(mode) }
+                        .testTag("lang_picker_item_${mode.code}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = mode.label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = palette.keyText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = mode.shortLabel,
+                                fontSize = 10.sp,
+                                color = palette.accent
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = strings.active,
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun mapInputModeToAppLanguage(mode: InputLanguageMode, currentAppLang: AppLanguage): AppLanguage {
+    return when (mode) {
+        InputLanguageMode.ENGLISH -> if (currentAppLang == AppLanguage.JAPANESE || currentAppLang == AppLanguage.KOREAN) {
+            currentAppLang
+        } else AppLanguage.ENGLISH
+        InputLanguageMode.ROMANIZED_NEPALI,
+        InputLanguageMode.DEVANAGARI_UNICODE,
+        InputLanguageMode.TRADITIONAL_NEPALI -> AppLanguage.NEPALI
+        InputLanguageMode.HINDI -> AppLanguage.HINDI
+        InputLanguageMode.SPANISH -> AppLanguage.SPANISH
+        InputLanguageMode.FRENCH -> AppLanguage.FRENCH
+        InputLanguageMode.GERMAN -> AppLanguage.GERMAN
+        InputLanguageMode.ARABIC -> AppLanguage.ARABIC
+    }
+}
+

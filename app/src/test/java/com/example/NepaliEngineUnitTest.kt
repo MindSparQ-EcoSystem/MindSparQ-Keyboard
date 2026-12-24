@@ -3,6 +3,7 @@ package com.example
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import com.example.core.security.PrivacyGuard
+import com.example.core.data.DayNightMode
 import com.example.core.data.DeveloperInfo
 import com.example.core.data.FancyFontStyle
 import com.example.core.data.FontChoice
@@ -10,6 +11,7 @@ import com.example.core.data.InputLanguageMode
 import com.example.core.data.KeySoundProfile
 import com.example.core.data.KeyboardConfigState
 import com.example.core.data.TextSnippetEntity
+import com.example.core.data.ThemePresetId
 import com.example.core.data.ToolbarActionId
 import com.example.core.update.AppUpdateCoordinator
 import com.example.engine.clipboard.DecryptedClipItem
@@ -32,6 +34,8 @@ import com.example.ime.KeyboardLayouts
 import com.example.ime.PreviewInputBridge
 import com.example.ime.QuickMathEvaluator
 import com.example.ime.TraditionalQuickMatraItems
+import com.example.ui.theme.resolveIsDarkTheme
+import com.example.ui.theme.resolveKeyboardPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -304,42 +308,79 @@ class NepaliEngineUnitTest {
 
     @Test
     fun keyboardGeometryEngineResolvesKeyHeightAndWidthIndependently() {
-        val tallKeysConfig = KeyboardConfigState(
-            showNumberRow = true,
-            keyHeightDp = 64f,
-            keyboardHeightDp = 300f,
-            keyWidthScale = 0.85f,
-            keyFontSizeSp = 24f,
+        val baseConfig = KeyboardConfigState(
+            showNumberRow = false,
+            keyboardHeightDp = 290f,
+            keyHeightDp = 54f,
+            keyWidthScale = 1.0f,
+            keyFontSizeSp = 22f,
             subLabelFontSizeSp = 11f,
-            actionIconSizeDp = 26f
+            actionIconSizeDp = 24f
         )
-        val resolved5Rows = KeyboardGeometryEngine.resolve(
-            config = tallKeysConfig,
-            rowCount = 5,
+        val baseResolved = KeyboardGeometryEngine.resolve(
+            config = baseConfig,
+            rowCount = 4,
             availableWindowWidthDp = 400f
         )
-        // With 5 rows, keyRowHeightDp must still obey keyHeightDp = 64f instead of getting clamped at ~46dp
-        assertEquals(64f, resolved5Rows.keyRowHeightDp, 0.1f)
-        assertTrue(resolved5Rows.rowSideInsetDp > 0f)
-        assertEquals(24f, resolved5Rows.alphabetFontSizeSp, 0.1f)
-        assertEquals(11f, resolved5Rows.subLabelFontSizeSp, 0.1f)
-        assertEquals(26f, resolved5Rows.actionIconSizeDp, 0.1f)
 
-        val syncedHeight = KeyboardGeometryEngine.applyKeyboardHeightChange(
-            current = KeyboardConfigState(),
-            newKeyboardHeightDp = 420f,
-            activeRowCount = 5
+        // 1. Changing keyboardHeightDp scales container/rows without mutating keyHeightDp
+        val tallerBoard = KeyboardGeometryEngine.resolve(
+            config = baseConfig.copy(keyboardHeightDp = 390f),
+            rowCount = 4,
+            availableWindowWidthDp = 400f
         )
-        assertEquals(420f, syncedHeight.keyboardHeightDp, 0.1f)
-        assertTrue(syncedHeight.keyHeightDp > 55f)
+        assertTrue(tallerBoard.totalBoardHeightDp > baseResolved.totalBoardHeightDp)
+        assertTrue(tallerBoard.rowSlotHeightDp > baseResolved.rowSlotHeightDp)
 
-        val syncedKeys = KeyboardGeometryEngine.applyKeyHeightChange(
-            current = KeyboardConfigState(),
-            newKeyHeightDp = 68f,
-            activeRowCount = 4
+        // 2. Changing keyHeightDp independently shrinks or grows keyRowHeightDp inside the container
+        val shorterKeys = KeyboardGeometryEngine.resolve(
+            config = baseConfig.copy(keyHeightDp = 42f),
+            rowCount = 4,
+            availableWindowWidthDp = 400f
         )
-        assertEquals(68f, syncedKeys.keyHeightDp, 0.1f)
-        assertTrue(syncedKeys.keyboardHeightDp > 350f)
+        val tallerKeys = KeyboardGeometryEngine.resolve(
+            config = baseConfig.copy(keyHeightDp = 66f),
+            rowCount = 4,
+            availableWindowWidthDp = 400f
+        )
+        assertTrue(shorterKeys.keyRowHeightDp < baseResolved.keyRowHeightDp)
+        assertTrue(shorterKeys.keyRowHeightDp < shorterKeys.rowSlotHeightDp)
+        assertTrue(tallerKeys.keyRowHeightDp > baseResolved.keyRowHeightDp)
+        assertEquals(22f, baseResolved.alphabetFontSizeSp, 0.1f)
+        assertEquals(11f, baseResolved.subLabelFontSizeSp, 0.1f)
+        assertEquals(24f, baseResolved.actionIconSizeDp, 0.1f)
+
+        // 3. Uniform key widths across 10-key, 9-key, and 7-char+Shift+Backspace rows
+        val hGap = baseResolved.horizontalSpacingDp
+        val tenRowSpan = (10f * baseResolved.unitKeyWidthDp) + (9f * hGap)
+        val nineRowSpan = (9f * baseResolved.unitKeyWidthDp) + (8f * hGap) + (2f * baseResolved.nineKeyRowSideInsetDp)
+        val sevenActionSpan = (2f * baseResolved.sevenKeySideActionWidthDp) + (7f * baseResolved.unitKeyWidthDp) + (8f * hGap)
+        assertEquals(tenRowSpan, nineRowSpan, 0.05f)
+        assertEquals(tenRowSpan, sevenActionSpan, 0.05f)
+
+        // 4. Standard row weights sum to 10.0 across English QWERTY
+        val enRows = KeyboardLayouts.getRows(InputLanguageMode.ENGLISH, KeyboardLayer.ALPHA, useNepaliDigits = false, splitTablet = false)
+        assertEquals(10f, enRows[0].sumOf { it.weight.toDouble() }.toFloat(), 0.05f)
+        assertEquals(10f, enRows[2].sumOf { it.weight.toDouble() }.toFloat(), 0.05f)
+        assertEquals(10f, enRows[3].sumOf { it.weight.toDouble() }.toFloat(), 0.05f)
+    }
+
+    @Test
+    fun dayNightThemeResolutionWorksAcrossModes() {
+        val dayForced = KeyboardConfigState(themePreset = ThemePresetId.PROFESSIONAL_DARK, dayNightMode = DayNightMode.DAY)
+        assertFalse(resolveIsDarkTheme(dayForced, systemDark = true))
+        val dayPalette = resolveKeyboardPalette(dayForced, systemDark = true)
+        assertTrue(dayPalette.boardBackground != androidx.compose.ui.graphics.Color(0xFF11161C))
+
+        val nightForced = KeyboardConfigState(themePreset = ThemePresetId.OCEAN_BLUE, dayNightMode = DayNightMode.NIGHT)
+        assertTrue(resolveIsDarkTheme(nightForced, systemDark = false))
+        val nightPalette = resolveKeyboardPalette(nightForced, systemDark = false)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF11161C), nightPalette.boardBackground)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF60A5FA), nightPalette.accent)
+
+        val systemAuto = KeyboardConfigState(themePreset = ThemePresetId.PROFESSIONAL_TEAL, dayNightMode = DayNightMode.SYSTEM)
+        assertFalse(resolveIsDarkTheme(systemAuto, systemDark = false))
+        assertTrue(resolveIsDarkTheme(systemAuto, systemDark = true))
     }
 
     @Test

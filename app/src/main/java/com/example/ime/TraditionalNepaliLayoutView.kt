@@ -6,12 +6,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -231,38 +233,60 @@ fun TraditionalNepaliLayoutPreviewCard(
                     onInsertGlyph = { glyph -> sampleBuffer += glyph }
                 )
 
-                rows.forEach { row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        row.forEach { key ->
-                            val mainGlyph = if (shiftPreview) key.shiftLabel else key.label
-                            val secondaryGlyph = when {
-                                key.type != KeyType.CHAR -> null
-                                shiftPreview -> key.label.takeIf { it != key.shiftLabel }
-                                else -> key.subLabel ?: key.shiftLabel.takeIf { it != key.label }
-                            }
-                            val isAction = key.type != KeyType.CHAR && key.type != KeyType.SPACE
-                            val bg = when {
-                                key.type == KeyType.SHIFT && shiftPreview -> MaterialTheme.colorScheme.primary
-                                key.type == KeyType.ENTER -> MaterialTheme.colorScheme.primaryContainer
-                                isAction -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                            }
-                            val fg = when {
-                                key.type == KeyType.SHIFT && shiftPreview -> MaterialTheme.colorScheme.onPrimary
-                                key.type == KeyType.ENTER -> MaterialTheme.colorScheme.onPrimaryContainer
-                                else -> MaterialTheme.colorScheme.onSurface
-                            }
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val gapDp = 4f
+                    val unitWidth = ((maxWidth.value - (gapDp * 9f)) / 10f).coerceAtLeast(16f)
+                    val nineKeyInset = ((unitWidth + gapDp) / 2f).dp
+                    val sideActionWidth = ((unitWidth * 1.5f) + (gapDp * 0.5f)).dp
 
-                            Surface(
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        rows.forEach { row ->
+                            val isNineCharRow = row.size == 9 && row.all { it.type == KeyType.CHAR }
+                            val isSevenCharActionRow = row.size == 9 &&
+                                (row.first().type == KeyType.SHIFT || row.first().type == KeyType.MODE_SYMBOLS) &&
+                                row.last().type == KeyType.BACKSPACE
+
+                            Row(
                                 modifier = Modifier
-                                    .weight(key.weight)
-                                    .fillMaxSize()
-                                    .clickable {
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .then(if (isNineCharRow) Modifier.padding(horizontal = nineKeyInset) else Modifier),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                row.forEachIndexed { index, key ->
+                                    val mainGlyph = if (shiftPreview) key.shiftLabel else key.label
+                                    val secondaryGlyph = when {
+                                        key.type != KeyType.CHAR -> null
+                                        shiftPreview -> key.label.takeIf { it != key.shiftLabel }
+                                        else -> key.subLabel ?: key.shiftLabel.takeIf { it != key.label }
+                                    }
+                                    val isAction = key.type != KeyType.CHAR && key.type != KeyType.SPACE
+                                    val bg = when {
+                                        key.type == KeyType.SHIFT && shiftPreview -> MaterialTheme.colorScheme.primary
+                                        key.type == KeyType.ENTER -> MaterialTheme.colorScheme.primaryContainer
+                                        isAction -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                    }
+                                    val fg = when {
+                                        key.type == KeyType.SHIFT && shiftPreview -> MaterialTheme.colorScheme.onPrimary
+                                        key.type == KeyType.ENTER -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                    val cellModifier = if (isSevenCharActionRow && (index == 0 || index == row.lastIndex)) {
+                                        Modifier.width(sideActionWidth)
+                                    } else if (isNineCharRow || isSevenCharActionRow) {
+                                        Modifier.weight(1f)
+                                    } else {
+                                        Modifier.weight(key.weight)
+                                    }
+
+                                    Surface(
+                                        modifier = cellModifier
+                                            .fillMaxSize()
+                                            .clickable {
                                         when (key.type) {
                                             KeyType.SHIFT -> shiftPreview = !shiftPreview
                                             KeyType.BACKSPACE -> {
@@ -301,13 +325,15 @@ fun TraditionalNepaliLayoutPreviewCard(
                                             key.type == KeyType.SPACE -> "स्पेस"
                                             else -> mainGlyph
                                         },
-                                        fontSize = if (mainGlyph.length > 2 || isAction) 11.sp else 16.sp,
+                                        fontSize = if (isAction || mainGlyph.length > 2) 11.sp else 16.sp,
                                         fontWeight = if (key.type == KeyType.CHAR) FontWeight.SemiBold else FontWeight.Medium,
                                         color = fg,
                                         maxLines = 1,
                                         modifier = Modifier.align(Alignment.Center)
                                     )
                                 }
+                            }
+                        }
                             }
                         }
                     }

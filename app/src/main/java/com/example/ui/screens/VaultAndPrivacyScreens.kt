@@ -90,6 +90,7 @@ import com.example.R
 import com.example.core.data.DeveloperInfo
 import com.example.core.data.FontChoice
 import com.example.core.data.KeyboardConfigState
+import com.example.core.data.LocalAppStrings
 import com.example.engine.ai.TonePreset
 import com.example.engine.ai.WritingAction
 import com.example.engine.clipboard.SmartClipboardManager
@@ -109,6 +110,7 @@ fun VaultPrivacyHubScreen(
     snippetsCount: Int,
     onNavigate: (String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -122,30 +124,30 @@ fun VaultPrivacyHubScreen(
                     .widthIn(max = 680.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Vault, Privacy & Backup", style = MaterialTheme.typography.headlineMedium)
+                Text(strings.vaultHubTitle, style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "Encrypted local clipboard, dynamic snippets, privacy controls, and JSON backup.",
+                    strings.vaultHubSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 QuickModuleTile(
                     Icons.Default.ContentPaste,
-                    "Smart Clipboard & Snippets",
-                    "$clipsCount encrypted clips • $snippetsCount shortcuts",
+                    strings.modClipTitle,
+                    "$clipsCount • $snippetsCount",
                     Modifier.fillMaxWidth().testTag("hub_clipboard_tile")
                 ) { onNavigate(AppRoutes.CLIPBOARD_MANAGER) }
 
                 QuickModuleTile(
                     Icons.Default.Security,
-                    "Privacy & Permissions",
-                    if (config.incognitoMode) "Incognito Active" else "Hardware Keystore Shield",
+                    strings.modPrivacyTitle,
+                    if (config.incognitoMode) strings.modPrivacyIncognito else strings.modPrivacyShield,
                     Modifier.fillMaxWidth().testTag("hub_privacy_tile")
                 ) { onNavigate(AppRoutes.PRIVACY_DASHBOARD) }
 
                 QuickModuleTile(
                     Icons.Default.SystemUpdate,
-                    "Developer Info, Updates & Backup",
-                    "MindSparQ • 24h Auto-Update • JSON Backup",
+                    strings.modDevUpdateTitle,
+                    strings.modDevUpdateSub,
                     Modifier.fillMaxWidth().testTag("hub_backup_tile")
                 ) { onNavigate(AppRoutes.BACKUP_ABOUT) }
             }

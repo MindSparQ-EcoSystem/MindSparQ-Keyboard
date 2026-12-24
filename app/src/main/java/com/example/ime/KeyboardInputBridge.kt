@@ -1,11 +1,13 @@
 package com.example.ime
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import com.example.engine.nepali.NepaliUnicodeUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,9 +21,14 @@ interface KeyboardActionBridge {
     fun setComposingText(text: String)
     fun finishComposingText()
     fun deleteLastGrapheme()
+    fun deleteLastWord()
+    fun deleteLastSentence()
     fun moveCursorBy(delta: Int)
-    fun sendEnter()
+    fun sendEnter(action: ImeEnterAction = ImeEnterAction.ENTER)
     fun selectAll()
+    fun cutSelected()
+    fun copySelected()
+    fun pasteText(fallbackText: String? = null)
     fun editorAcceptsGif(): Boolean
     fun commitGifUri(uri: android.net.Uri, label: String): Boolean
     fun getTextBeforeCursor(maxChars: Int = 200): String
@@ -29,16 +36,20 @@ interface KeyboardActionBridge {
     fun replaceSelectedOrComposing(replacement: String, replaceWholeSentenceIfNone: Boolean = false)
     fun canUndo(): Boolean
     fun undo()
+    fun canRedo(): Boolean
+    fun redo()
 }
 
 class ImeInputConnectionBridge(
+    private val context: Context,
     private val inputConnectionProvider: () -> InputConnection?,
-    private val editorInfoProvider: () -> android.view.inputmethod.EditorInfo?,
+    private val editorInfoProvider: () -> EditorInfo?,
     private val onSwitchToNextIme: () -> Unit
 ) : KeyboardActionBridge {
 
     private var composingLength: Int = 0
-    private var lastSnapshotBeforeAi: String? = null
+    private var lastSnapshotBeforeEdit: String? = null
+    private var redoSnapshot: String? = null
 
     override fun commitText(text: String) {
         val ic = inputConnectionProvider() ?: return
@@ -68,11 +79,55 @@ class ImeInputConnectionBridge(
             composingLength = 0
             return
         }
-        val before = ic.getTextBeforeCursor(24, 0) ?: ""
+        val before = ic.getTextBeforeCursor(32, 0) ?: ""
         if (before.isEmpty()) return
-        val len = NepaliUnicodeUtils.lastGraphemeClusterLength(before)
-        ic.deleteSurroundingText(len.coerceAtLeast(1), 0)
+        val len = TextEditingEngine.singleGraphemeDeleteLength(before).coerceAtLeast(1)
+        ic.deleteSurroundingText(len, 0)
         composingLength = (composingLength - len).coerceAtLeast(0)
+    }
+
+    override fun deleteLastWord() {
+        val ic = inputConnectionProvider() ?: return
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            lastSnapshotBeforeEdit = selected.toString()
+            ic.commitText("", 1)
+            composingLength = 0
+            return
+        }
+        val before = ic.getTextBeforeCursor(160, 0) ?: ""
+        if (before.isEmpty()) return
+        val len = TextEditingEngine.lastWordDeleteLength(before)
+        if (len > 0) {
+            lastSnapshotBeforeEdit = before.toString()
+            ic.beginBatchEdit()
+            ic.finishComposingText()
+            ic.deleteSurroundingText(len, 0)
+            composingLength = 0
+            ic.endBatchEdit()
+        }
+    }
+
+    override fun deleteLastSentence() {
+        val ic = inputConnectionProvider() ?: return
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            lastSnapshotBeforeEdit = selected.toString()
+            ic.commitText("", 1)
+            composingLength = 0
+            return
+        }
+        val before = ic.getTextBeforeCursor(400, 0) ?: ""
+        if (before.isEmpty()) return
+        val len = TextEditingEngine.lastSentenceDeleteLength(before)
+        if (len > 0) {
+            lastSnapshotBeforeEdit = before.toString()
+            ic.beginBatchEdit()
+            ic.finishComposingText()
+            ic.deleteSurroundingText(len, 0)
+            composingLength = 0
+            ic.endBatchEdit()
+        }
     }
 
     override fun moveCursorBy(delta: Int) {
@@ -92,10 +147,25 @@ class ImeInputConnectionBridge(
         }
     }
 
-    override fun sendEnter() {
+    override fun sendEnter(action: ImeEnterAction) {
         val ic = inputConnectionProvider() ?: return
         ic.finishComposingText()
         composingLength = 0
+        val ei = editorInfoProvider()
+        val imeAction = when (action) {
+            ImeEnterAction.SEARCH -> EditorInfo.IME_ACTION_SEARCH
+            ImeEnterAction.SEND -> EditorInfo.IME_ACTION_SEND
+            ImeEnterAction.GO -> EditorInfo.IME_ACTION_GO
+            ImeEnterAction.NEXT -> EditorInfo.IME_ACTION_NEXT
+            ImeEnterAction.DONE -> EditorInfo.IME_ACTION_DONE
+            ImeEnterAction.ENTER -> EditorInfo.IME_ACTION_UNSPECIFIED
+        }
+        val multiLine = ei != null &&
+            (ei.inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0 &&
+            action == ImeEnterAction.ENTER
+        if (!multiLine && imeAction != EditorInfo.IME_ACTION_UNSPECIFIED && ic.performEditorAction(imeAction)) {
+            return
+        }
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
@@ -103,6 +173,23 @@ class ImeInputConnectionBridge(
     override fun selectAll() {
         val ic = inputConnectionProvider() ?: return
         ic.performContextMenuAction(android.R.id.selectAll)
+    }
+
+    override fun cutSelected() {
+        val ic = inputConnectionProvider() ?: return
+        ic.performContextMenuAction(android.R.id.cut)
+    }
+
+    override fun copySelected() {
+        val ic = inputConnectionProvider() ?: return
+        ic.performContextMenuAction(android.R.id.copy)
+    }
+
+    override fun pasteText(fallbackText: String?) {
+        val ic = inputConnectionProvider() ?: return
+        if (!ic.performContextMenuAction(android.R.id.paste) && !fallbackText.isNullOrEmpty()) {
+            commitText(fallbackText)
+        }
     }
 
     override fun editorAcceptsGif(): Boolean {
@@ -148,49 +235,78 @@ class ImeInputConnectionBridge(
         ic.beginBatchEdit()
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
         if (selected.isNotEmpty()) {
-            lastSnapshotBeforeAi = selected
+            lastSnapshotBeforeEdit = selected
+            redoSnapshot = replacement
             ic.commitText(replacement, 1)
         } else if (replaceWholeSentenceIfNone) {
             val before = ic.getTextBeforeCursor(400, 0)?.toString().orEmpty()
             if (before.isNotEmpty()) {
-                lastSnapshotBeforeAi = before
+                lastSnapshotBeforeEdit = before
+                redoSnapshot = replacement
                 ic.deleteSurroundingText(before.length, 0)
             }
             ic.commitText(replacement, 1)
         } else {
-            lastSnapshotBeforeAi = null
+            lastSnapshotBeforeEdit = null
             ic.commitText(replacement, 1)
         }
         composingLength = 0
         ic.endBatchEdit()
     }
 
-    override fun canUndo(): Boolean = lastSnapshotBeforeAi != null
+    override fun canUndo(): Boolean = lastSnapshotBeforeEdit != null
 
     override fun undo() {
-        val prev = lastSnapshotBeforeAi ?: return
         val ic = inputConnectionProvider() ?: return
-        val before = ic.getTextBeforeCursor(1000, 0)?.toString().orEmpty()
-        if (before.isNotEmpty()) {
-            ic.beginBatchEdit()
-            ic.deleteSurroundingText(before.length, 0)
-            ic.commitText(prev, 1)
-            ic.endBatchEdit()
+        val prev = lastSnapshotBeforeEdit
+        if (prev != null) {
+            val before = ic.getTextBeforeCursor(1000, 0)?.toString().orEmpty()
+            redoSnapshot = before
+            if (before.isNotEmpty()) {
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(before.length, 0)
+                ic.commitText(prev, 1)
+                ic.endBatchEdit()
+            } else {
+                ic.commitText(prev, 1)
+            }
+            lastSnapshotBeforeEdit = null
+        } else {
+            ic.performContextMenuAction(android.R.id.undo)
         }
-        lastSnapshotBeforeAi = null
+    }
+
+    override fun canRedo(): Boolean = redoSnapshot != null
+
+    override fun redo() {
+        val ic = inputConnectionProvider() ?: return
+        val next = redoSnapshot
+        if (next != null) {
+            val before = ic.getTextBeforeCursor(1000, 0)?.toString().orEmpty()
+            lastSnapshotBeforeEdit = before
+            ic.beginBatchEdit()
+            if (before.isNotEmpty()) ic.deleteSurroundingText(before.length, 0)
+            ic.commitText(next, 1)
+            ic.endBatchEdit()
+            redoSnapshot = null
+        } else {
+            ic.performContextMenuAction(android.R.id.redo)
+        }
     }
 
     fun switchToNextSystemIme() = onSwitchToNextIme()
 }
 
-class PreviewInputBridge(initialText: String = "Namaste! Try typing in English or Nepali...") : KeyboardActionBridge {
+class PreviewInputBridge(initialText: String = "Tap keys below to test.") : KeyboardActionBridge {
     private val _textFieldValue = MutableStateFlow(
         TextFieldValue(text = initialText, selection = TextRange(initialText.length))
     )
     val textFieldValue: StateFlow<TextFieldValue> = _textFieldValue.asStateFlow()
 
     private var composingRange: TextRange? = null
-    private var undoStack: ArrayDeque<TextFieldValue> = ArrayDeque()
+    private val undoStack: ArrayDeque<TextFieldValue> = ArrayDeque()
+    private val redoStack: ArrayDeque<TextFieldValue> = ArrayDeque()
+    private var localClipboardBuffer: String = ""
 
     fun updateFromExternalField(value: TextFieldValue) {
         _textFieldValue.value = value
@@ -198,7 +314,8 @@ class PreviewInputBridge(initialText: String = "Namaste! Try typing in English o
 
     private fun pushUndo() {
         undoStack.addLast(_textFieldValue.value)
-        if (undoStack.size > 20) undoStack.removeFirst()
+        if (undoStack.size > 30) undoStack.removeFirst()
+        redoStack.clear()
     }
 
     override fun commitText(text: String) {
@@ -243,13 +360,53 @@ class PreviewInputBridge(initialText: String = "Namaste! Try typing in English o
         val cursor = sel.start.coerceIn(0, current.text.length)
         if (cursor == 0) return
         val before = current.text.substring(0, cursor)
-        val delLen = NepaliUnicodeUtils.lastGraphemeClusterLength(before).coerceAtLeast(1)
+        val delLen = TextEditingEngine.singleGraphemeDeleteLength(before).coerceAtLeast(1)
         val start = (cursor - delLen).coerceAtLeast(0)
         val nextText = current.text.removeRange(start, cursor)
         composingRange = composingRange?.let {
             if (it.start <= start) TextRange(it.start, start) else null
         }
         _textFieldValue.value = TextFieldValue(nextText, TextRange(start))
+    }
+
+    override fun deleteLastWord() {
+        pushUndo()
+        val current = _textFieldValue.value
+        val sel = current.selection
+        if (!sel.collapsed) {
+            val start = sel.min.coerceIn(0, current.text.length)
+            val end = sel.max.coerceIn(start, current.text.length)
+            composingRange = null
+            _textFieldValue.value = TextFieldValue(current.text.removeRange(start, end), TextRange(start))
+            return
+        }
+        val cursor = sel.start.coerceIn(0, current.text.length)
+        if (cursor == 0) return
+        val before = current.text.substring(0, cursor)
+        val delLen = TextEditingEngine.lastWordDeleteLength(before).coerceAtLeast(1)
+        val start = (cursor - delLen).coerceAtLeast(0)
+        composingRange = null
+        _textFieldValue.value = TextFieldValue(current.text.removeRange(start, cursor), TextRange(start))
+    }
+
+    override fun deleteLastSentence() {
+        pushUndo()
+        val current = _textFieldValue.value
+        val sel = current.selection
+        if (!sel.collapsed) {
+            val start = sel.min.coerceIn(0, current.text.length)
+            val end = sel.max.coerceIn(start, current.text.length)
+            composingRange = null
+            _textFieldValue.value = TextFieldValue(current.text.removeRange(start, end), TextRange(start))
+            return
+        }
+        val cursor = sel.start.coerceIn(0, current.text.length)
+        if (cursor == 0) return
+        val before = current.text.substring(0, cursor)
+        val delLen = TextEditingEngine.lastSentenceDeleteLength(before).coerceAtLeast(1)
+        val start = (cursor - delLen).coerceAtLeast(0)
+        composingRange = null
+        _textFieldValue.value = TextFieldValue(current.text.removeRange(start, cursor), TextRange(start))
     }
 
     override fun moveCursorBy(delta: Int) {
@@ -259,11 +416,37 @@ class PreviewInputBridge(initialText: String = "Namaste! Try typing in English o
         _textFieldValue.value = current.copy(selection = TextRange(next))
     }
 
-    override fun sendEnter() = commitText("\n")
+    override fun sendEnter(action: ImeEnterAction) = commitText("\n")
 
     override fun selectAll() {
         val current = _textFieldValue.value
         _textFieldValue.value = current.copy(selection = TextRange(0, current.text.length))
+    }
+
+    override fun cutSelected() {
+        val current = _textFieldValue.value
+        val sel = current.selection
+        if (sel.collapsed) return
+        localClipboardBuffer = current.text.substring(sel.min, sel.max)
+        pushUndo()
+        val next = current.text.removeRange(sel.min, sel.max)
+        composingRange = null
+        _textFieldValue.value = TextFieldValue(next, TextRange(sel.min))
+    }
+
+    override fun copySelected() {
+        val current = _textFieldValue.value
+        val sel = current.selection
+        localClipboardBuffer = if (!sel.collapsed) {
+            current.text.substring(sel.min, sel.max)
+        } else {
+            current.text
+        }
+    }
+
+    override fun pasteText(fallbackText: String?) {
+        val text = fallbackText?.takeIf { it.isNotEmpty() } ?: localClipboardBuffer
+        if (text.isNotEmpty()) commitText(text)
     }
 
     override fun editorAcceptsGif(): Boolean = false
@@ -306,7 +489,18 @@ class PreviewInputBridge(initialText: String = "Namaste! Try typing in English o
 
     override fun undo() {
         if (undoStack.isNotEmpty()) {
+            redoStack.addLast(_textFieldValue.value)
             _textFieldValue.value = undoStack.removeLast()
+            composingRange = null
+        }
+    }
+
+    override fun canRedo(): Boolean = redoStack.isNotEmpty()
+
+    override fun redo() {
+        if (redoStack.isNotEmpty()) {
+            undoStack.addLast(_textFieldValue.value)
+            _textFieldValue.value = redoStack.removeLast()
             composingRange = null
         }
     }

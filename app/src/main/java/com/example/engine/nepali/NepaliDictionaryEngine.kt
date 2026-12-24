@@ -221,7 +221,9 @@ class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
         personalHits.take(2).forEach { add(it.word, isPersonal = true) }
 
         val lower = trimmed.lowercase(Locale.US)
-        if (languageMode == InputLanguageMode.ENGLISH || mixedNepaliEnglish) {
+        if (languageMode == InputLanguageMode.ENGLISH ||
+            (languageMode == InputLanguageMode.ROMANIZED_NEPALI && mixedNepaliEnglish)
+        ) {
             commonEnglishWords
                 .filter { it.startsWith(lower) }
                 .take(4)
@@ -241,7 +243,21 @@ class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
                 .forEach { add(it) }
         }
 
+        multilingualSeedWords(languageMode)
+            .filter { it.startsWith(trimmed, ignoreCase = true) }
+            .take(5)
+            .forEach { add(it) }
+
         return results.take(5)
+    }
+
+    private fun multilingualSeedWords(languageMode: InputLanguageMode): List<String> = when (languageMode) {
+        InputLanguageMode.HINDI -> listOf("नमस्ते", "धन्यवाद", "कृपया", "कैसे", "अच्छा", "भारत", "हिंदी", "सुप्रभात", "शुभ", "मित्र")
+        InputLanguageMode.SPANISH -> listOf("hola", "gracias", "por favor", "buenos", "días", "cómo", "estás", "bien", "amigo", "español")
+        InputLanguageMode.FRENCH -> listOf("bonjour", "merci", "s'il vous plaît", "comment", "très", "bien", "ami", "français", "salut", "demain")
+        InputLanguageMode.GERMAN -> listOf("hallo", "danke", "bitte", "guten", "morgen", "wie", "geht", "gut", "freund", "deutsch")
+        InputLanguageMode.ARABIC -> listOf("مرحبا", "شكرا", "من فضلك", "كيف", "بخير", "صباح", "الخير", "صديقي", "نعم", "العربية")
+        else -> emptyList()
     }
 
     private fun getNextWordPredictions(
@@ -252,6 +268,11 @@ class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
         if (prev.isEmpty()) {
             return when (languageMode) {
                 InputLanguageMode.ENGLISH -> listOf("Hello", "I", "Thanks").map { WordSuggestion(it) }
+                InputLanguageMode.HINDI -> listOf("नमस्ते", "आप", "धन्यवाद").map { WordSuggestion(it) }
+                InputLanguageMode.SPANISH -> listOf("Hola", "Gracias", "Buenos").map { WordSuggestion(it) }
+                InputLanguageMode.FRENCH -> listOf("Bonjour", "Merci", "Salut").map { WordSuggestion(it) }
+                InputLanguageMode.GERMAN -> listOf("Hallo", "Danke", "Guten").map { WordSuggestion(it) }
+                InputLanguageMode.ARABIC -> listOf("مرحبا", "شكرا", "كيف").map { WordSuggestion(it) }
                 else -> listOf("नमस्ते", "तपाईंलाई", "मेरो").map { WordSuggestion(it) }
             }
         }

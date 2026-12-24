@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.data.KeyboardConfigState
+import com.example.core.data.LocalAppStrings
 import com.example.core.data.TextSnippetEntity
 import com.example.core.di.AppContainer
 import com.example.engine.clipboard.DecryptedClipItem
@@ -72,6 +73,7 @@ fun InlineClipboardPanel(
     onClose: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val strings = LocalAppStrings.current
     val clipboardManager = container.clipboardManager
     var clips by remember { mutableStateOf<List<DecryptedClipItem>>(emptyList()) }
     var snippets by remember { mutableStateOf<List<TextSnippetEntity>>(emptyList()) }
@@ -139,11 +141,11 @@ fun InlineClipboardPanel(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = strings.back,
                         tint = palette.accent,
                         modifier = Modifier.size(15.dp)
                     )
-                    Text("Back", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                    Text(strings.back, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
                 }
             }
 
@@ -214,7 +216,7 @@ fun InlineClipboardPanel(
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier.height(28.dp)
                     ) {
-                        Text("Clear", fontSize = 10.5.sp, color = palette.keySubText)
+                        Text(strings.clear, fontSize = 10.5.sp, color = palette.keySubText)
                     }
                 }
             } else if (!isInSystemIme) {

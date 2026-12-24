@@ -1,0 +1,974 @@
+# MindSparQ Keyboard – Complete Feature Audit & Integration Blueprint
+
+हामीले Google AI Studio बाट बनाइरहेको **MindSparQ Keyboard** लाई सामान्य नेपाली/अंग्रेजी टाइपिङ किबोर्डमा मात्र सीमित नराखौँ। यसलाई Gboard र Microsoft SwiftKey जस्तै आधुनिक, intelligent, multilingual Android keyboard बनाउने लक्ष्य राखौँ।
+
+तपाईंले उल्लेख गर्नुभएको समस्याहरू वास्तवमा तीनवटा तहमा पर्छन्:
+
+1. **Core Keyboard Bugs:** Backspace, long-press, cursor movement, key response, layout आदि।
+2. **Smart Keyboard Features:** Password detection, numeric keypad, email symbols, contextual layouts, swipe typing आदि।
+3. **Advanced Hidden Features:** Clipboard history, text editing, gesture shortcuts, smart suggestions, privacy controls, AI writing आदि।
+
+हाम्रो पहिलेको परियोजना विवरणअनुसार यसको GitHub repository:
+
+`MindSparQ-EcoSystem/MindSparQ-Keyboard`
+
+प्रस्तावित प्रविधि Kotlin + Jetpack Compose Native Android IME हो। पहिलेको डिजाइनमा English QWERTY, Romanized/Nepali Unicode, transliteration, suggestions, autocorrect, clipboard, voice, handwriting, emoji/GIF, AI र customization जस्ता सुविधाहरू समावेश गर्ने योजना थियो।
+
+तर एउटा महत्त्वपूर्ण कुरा: **पहिले योजना बनाइएको सुविधा र अहिले वास्तवमै काम गरिरहेको सुविधा एउटै होइनन्।** त्यसैले प्रत्येक सुविधालाई implementation र वास्तविक Android device testing दुवैबाट प्रमाणित गर्नुपर्छ।
+
+---
+
+## भाग 1: सबैभन्दा पहिले समाधान गर्नुपर्ने समस्याहरू
+
+### 1. Backspace / Delete System
+
+यो अहिलेको प्राथमिक समस्या हो।
+
+| ID | Feature | यसले के गर्छ? | Priority |
+|---|---|---|---|
+| BK-01 | Single Backspace | एकपटक थिच्दा एउटा grapheme हटाउँछ। | Critical |
+| BK-02 | Long-Press Delete | लामो समय थिचिराख्दा लगातार अक्षर हटाउँछ। | Critical |
+| BK-03 | Accelerated Delete | लामो समयसम्म थिचिराख्दा क्रमशः छिटो हटाउँछ। | High |
+| BK-04 | Word Delete | Delete बटनबाट एकपटकमा पूरा शब्द हटाउँछ। | High |
+| BK-05 | Sentence Delete | Gesture वा editing toolbar बाट पूरा वाक्य हटाउँछ। | Medium |
+| BK-06 | Swipe-to-Delete | Backspace मा बायाँतिर swipe गर्दा शब्दहरू हटाउँछ। | High |
+| BK-07 | Unicode Safe Delete | नेपाली संयुक्त अक्षर, मात्रा र emoji नबिगारी हटाउँछ। | Critical |
+| BK-08 | Selection Delete | Select गरिएको text हटाउँछ। | Critical |
+| BK-09 | Delete Selection Preview | हटाउनुअघि selection स्पष्ट देखाउँछ। | Medium |
+| BK-10 | Undo Delete | गल्तीले हटाइएको text फिर्ता ल्याउँछ। | High |
+
+**महत्त्वपूर्ण प्राविधिक कुरा:**
+
+नेपालीमा `कि`, `क्ष`, `ज्ञ`, `त्र`, `श्री` जस्ता अक्षरहरू सामान्य English character जस्ता हुँदैनन्।
+
+त्यसैले Backspace ले UTF-16 को एउटा character मात्र हटाउने implementation पर्याप्त हुँदैन।
+
+यसमा Unicode grapheme cluster segmentation प्रयोग गर्नुपर्छ।
+
+Android मा `InputConnection.deleteSurroundingTextInCodePoints()` उपलब्ध भए पनि त्यसले मात्रै सबै grapheme समस्या समाधान गर्दैन। आवश्यकता अनुसार cursor वरिपरिका grapheme clusters पहिचान गरेर सुरक्षित deletion गर्नुपर्छ।
+
+### 2. Smart Keyboard Layout Detection
+
+किबोर्डले प्रयोगकर्ताले कुन प्रकारको ठाउँमा टाइप गर्दैछ भन्ने स्वतः बुझ्नुपर्छ।
+
+| ID | Input Field | आवश्यक Keyboard | उदाहरण |
+|---|---|---|---|
+| LY-01 | Normal Text | QWERTY | सामान्य लेखाइ |
+| LY-02 | Email | Email Keyboard | `@`, `.com`, `_`, `-` |
+| LY-03 | Password | Secure Password Layout | Password characters |
+| LY-04 | Numeric | Number Pad | 1234567890 |
+| LY-05 | Phone | Dial Pad | 0–9, +, * , # |
+| LY-06 | Decimal | Decimal Number Pad | 125.50 |
+| LY-07 | URL | URL Keyboard | `.com`, `/`, `:` |
+| LY-08 | Search | Search Keyboard | Search action |
+| LY-09 | Username | Text + Special Characters | `_`, `@`, `.` |
+| LY-10 | OTP | Numeric/OTP Layout | 6-digit code |
+| LY-11 | Date | Date Entry Layout | 2026-12-16 |
+| LY-12 | Time | Time Entry Layout | 08:30 |
+
+**विशेष रूपमा जाँच गर्नुपर्ने समस्या:**
+
+- Gmail मा Email लेख्दा `@` सजिलै उपलब्ध हुनुपर्छ।
+- Password field मा सामान्य typing suggestions बन्द हुनुपर्छ।
+- PIN field मा numeric keypad आउनुपर्छ।
+- Phone number field मा dial pad आउनुपर्छ।
+- Calculator वा amount field मा decimal point उपलब्ध हुनुपर्छ।
+- URL field मा `/`, `.`, `:` सजिलै उपलब्ध हुनुपर्छ।
+- OTP field मा उपयुक्त numeric layout आउनुपर्छ।
+
+यसका लागि Android को `EditorInfo.inputType`, `imeOptions` र सम्बन्धित flags सही तरिकाले पढ्नुपर्छ।
+
+उदाहरण:
+
+- `TYPE_TEXT_VARIATION_EMAIL_ADDRESS`
+- `TYPE_TEXT_VARIATION_PASSWORD`
+- `TYPE_NUMBER_FLAG_DECIMAL`
+- `TYPE_CLASS_PHONE`
+- `TYPE_TEXT_VARIATION_URI`
+- `TYPE_CLASS_NUMBER`
+
+किबोर्डले केवल आफ्नो settings हेरेर होइन, प्रयोग भइरहेको application बाट प्राप्त वास्तविक input metadata अनुसार layout बदल्नुपर्छ।
+
+---
+
+# भाग 2: Gboard र SwiftKey मा पाइने साना तर महत्त्वपूर्ण सुविधाहरू
+
+
+
+तलका सुविधाहरू MindSparQ Keyboard मा समावेश गर्ने विस्तृत सूची हो।
+
+## A. Typing & Editing Features
+
+| ID | Feature Name | एक लाइनमा काम |
+|---|---|---|
+| T-01 | Swipe Typing | अक्षरहरूमा औँला नउठाई swipe गरेर शब्द लेख्ने। |
+| T-02 | Predictive Text | अर्को सम्भावित शब्द सुझाव दिने। |
+| T-03 | Auto Correction | गलत spelling स्वतः सुधार गर्ने। |
+| T-04 | Personal Dictionary | प्रयोगकर्ताले थपेका शब्द सम्झने। |
+| T-05 | Word Suggestions | टाइप गरेको शब्दसँग मिल्ने तीन वा बढी विकल्प दिने। |
+| T-06 | Next Word Prediction | अघिल्लो शब्दका आधारमा अर्को शब्द अनुमान गर्ने। |
+| T-07 | Double Space Period | दुईपटक Space थिच्दा पूर्णविराम र Space राख्ने। |
+| T-08 | Auto Capitalization | वाक्यको पहिलो अक्षर ठूलो बनाउने। |
+| T-09 | Caps Lock | Shift दुईपटक थिच्दा Caps Lock सक्रिय गर्ने। |
+| T-10 | Long Press Symbols | अक्षर लामो थिच्दा सम्बन्धित symbol देखाउने। |
+| T-11 | Number Row | QWERTY को माथि 0–9 को row देखाउने। |
+| T-12 | Cursor Control | Space मा swipe गरेर cursor सार्ने। |
+| T-13 | Text Selection | Cursor gestures बाट text select गर्ने। |
+| T-14 | Select All | सबै text select गर्ने। |
+| T-15 | Copy | चयन गरिएको text copy गर्ने। |
+| T-16 | Cut | चयन गरिएको text cut गर्ने। |
+| T-17 | Paste | Clipboard को text राख्ने। |
+| T-18 | Undo/Redo | पछिल्लो editing कार्य फिर्ता वा पुनः लागू गर्ने। |
+| T-19 | Smart Punctuation | सन्दर्भअनुसार punctuation सुझाव दिने। |
+| T-20 | Text Replacement | Shortcut लेख्दा पूरा वाक्य राख्ने। |
+
+## B. Hidden Gesture Features
+
+यी सुविधाहरूले किबोर्डलाई प्रयोग गर्न सजिलो बनाउँछन्।
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| G-01 | Space Swipe Left/Right | Cursor अगाडि/पछाडि सार्ने। |
+| G-02 | Backspace Swipe Left | शब्द वा text का भागहरू हटाउने। |
+| G-03 | Shift Swipe | Capital letters वा symbols छिटो टाइप गर्ने। |
+| G-04 | Long Press Period | `. , ? ! @` जस्ता punctuation खोल्ने। |
+| G-05 | Long Press Number | सम्बन्धित special characters खोल्ने। |
+| G-06 | Keyboard Resize Gesture | किबोर्डको उचाइ मिलाउने। |
+| G-07 | One-Handed Mode | किबोर्डलाई दायाँ वा बायाँ सार्ने। |
+| G-08 | Floating Keyboard | किबोर्डलाई सानो floating window बनाउने। |
+| G-09 | Swipe Between Layouts | QWERTY, symbols र numbers बीच छिटो जाने। |
+| G-10 | Long Press Emoji | सम्बन्धित emoji विकल्प देखाउने। |
+| G-11 | Swipe on Toolbar | Toolbar का अन्य सुविधामा जाने। |
+| G-12 | Quick Undo Gesture | पछिल्लो editing कार्य फिर्ता गर्ने। |
+
+**ध्यान दिनुहोस्:** Gesture हरू configurable हुनुपर्छ। एउटै gesture ले दुईवटा काम गर्ने अवस्था आउनु हुँदैन।
+
+## C. Clipboard Management
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| CL-01 | Clipboard History | पछिल्ला Copy गरिएका text सुरक्षित राख्ने। |
+| CL-02 | Pin Clipboard | महत्त्वपूर्ण text स्थायी रूपमा pin गर्ने। |
+| CL-03 | Clipboard Delete | अनावश्यक clipboard item हटाउने। |
+| CL-04 | Clipboard Search | पुरानो copied text खोज्ने। |
+| CL-05 | Clipboard Categories | Text, links, numbers अलग राख्ने। |
+| CL-06 | Auto Expiration | निश्चित समयपछि clipboard हटाउने। |
+| CL-07 | Quick Paste | Clipboard बाट एक क्लिकमा paste गर्ने। |
+| CL-08 | Clipboard Privacy | Password वा sensitive data स्वतः save नगर्ने। |
+
+Android को clipboard access restrictions पालना गर्नुपर्छ। अन्य application बाट clipboard history चुपचाप निकाल्ने प्रयास गर्नु हुँदैन।
+
+## D. Multilingual Typing – Nepali + English
+
+यो MindSparQ Keyboard को प्रमुख विशेषता हुनुपर्छ।
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| NP-01 | English QWERTY | Standard English typing। |
+| NP-02 | Romanized Nepali | `namaste` लेख्दा `नमस्ते` सुझाव दिने। |
+| NP-03 | Nepali Unicode | नेपाली Unicode मा प्रत्यक्ष टाइप गर्ने। |
+| NP-04 | English-Nepali Switch | दुई भाषाबीच छिटो परिवर्तन गर्ने। |
+| NP-05 | Mixed Language Typing | एउटै वाक्यमा नेपाली र अंग्रेजी लेख्ने। |
+| NP-06 | Nepali Prediction | नेपाली शब्दको भविष्यवाणी गर्ने। |
+| NP-07 | Nepali Autocorrect | नेपाली spelling सुधार गर्ने। |
+| NP-08 | Matra Handling | मात्रा र संयुक्त अक्षर सही राख्ने। |
+| NP-09 | Nepali Punctuation | नेपाली विराम चिह्न उपलब्ध गराउने। |
+| NP-10 | Unicode Normalization | Unicode text को consistency कायम गर्ने। |
+| NP-11 | English Transliteration | आवश्यकताअनुसार अंग्रेजी शब्द जस्ताको तस्तै राख्ने। |
+| NP-12 | Custom Nepali Dictionary | नयाँ नेपाली शब्द थप्न सक्ने। |
+
+उदाहरण:
+
+`ma Nepal ma baschhu`
+
+→ `म नेपालमा बस्छु।`
+
+तर प्रयोगकर्ताले अंग्रेजी लेखिरहेको अवस्थामा जबर्जस्ती नेपालीमा परिवर्तन हुनु हुँदैन।
+
+---
+
+## E. Symbols, Special Characters & Number Layout
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| SY-01 | Primary Symbols | `@ # $ % & *` छिटो उपलब्ध गराउने। |
+| SY-02 | Secondary Symbols | `~ ^ \| \ < >` उपलब्ध गराउने। |
+| SY-03 | Currency Symbols | NPR, $, €, £, ₹ जस्ता चिन्ह दिने। |
+| SY-04 | Mathematical Symbols | `± × ÷ = √ π` उपलब्ध गराउने। |
+| SY-05 | Bracket Shortcuts | `( ) [ ] { }` उपलब्ध गराउने। |
+| SY-06 | Programming Symbols | `{ } ; : ' " / \` छिटो उपलब्ध गराउने। |
+| SY-07 | Email Shortcut | Email layout मा `@` र `.com` उपलब्ध गराउने। |
+| SY-08 | URL Shortcut | URL लेख्दा `.com`, `/`, `:` उपलब्ध गराउने। |
+| SY-09 | Symbol Long Press | सम्बन्धित symbol का विकल्प खोल्ने। |
+| SY-10 | Custom Symbols | प्रयोगकर्ताले आफ्नै symbols थप्न सक्ने। |
+
+## F. Emoji, GIF & Stickers
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| EM-01 | Emoji Keyboard | सबै उपलब्ध emoji देखाउने। |
+| EM-02 | Recent Emoji | पछिल्लो प्रयोग भएका emoji देखाउने। |
+| EM-03 | Emoji Search | नाम वा शब्दबाट emoji खोज्ने। |
+| EM-04 | Emoji Suggestions | टाइप गरेको शब्दअनुसार emoji दिने। |
+| EM-05 | Emoji Categories | Smileys, Animals, Food आदि छुट्याउने। |
+| EM-06 | GIF Search | GIF खोजेर पठाउन सहयोग गर्ने। |
+| EM-07 | Sticker Support | Sticker उपलब्ध गराउने। |
+| EM-08 | Kaomoji | `(＾▽＾)` जस्ता text emoji दिने। |
+| EM-09 | Custom Emoji Panel | प्रयोगकर्ताको मनपर्ने emoji राख्ने। |
+| EM-10 | Skin Tone Variants | समर्थन भएका emoji का skin tone विकल्प दिने। |
+
+## G. Toolbar & Quick Access
+
+किबोर्डको माथि एउटा configurable toolbar हुनुपर्छ।
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| TB-01 | Toolbar Expand | माथिको arrow थिच्दा सबै सुविधा खोल्ने। |
+| TB-02 | Clipboard Shortcut | Clipboard छिटो खोल्ने। |
+| TB-03 | Settings Shortcut | Keyboard settings खोल्ने। |
+| TB-04 | Theme Shortcut | Theme परिवर्तन गर्ने। |
+| TB-05 | Translate Shortcut | लेखेको text अनुवाद गर्ने। |
+| TB-06 | AI Writing Shortcut | AI बाट text सुधार्ने। |
+| TB-07 | Voice Typing | आवाजबाट text लेख्ने। |
+| TB-08 | Emoji Shortcut | Emoji panel खोल्ने। |
+| TB-09 | Search Shortcut | उपलब्ध search सुविधा खोल्ने। |
+| TB-10 | Custom Toolbar | प्रयोगकर्ताले toolbar का आइकन मिलाउन सक्ने। |
+
+## H. AI Smart Features
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| AI-01 | Grammar Correction | Grammar सुधार गर्ने। |
+| AI-02 | Rewrite | लेखाइलाई अझ राम्रो बनाउने। |
+| AI-03 | Translate | नेपाली, अंग्रेजी र अन्य भाषामा अनुवाद गर्ने। |
+| AI-04 | Professional Tone | सामान्य text लाई professional बनाउने। |
+| AI-05 | Shorten Text | लामो text छोटो बनाउने। |
+| AI-06 | Expand Text | छोटो text विस्तार गर्ने। |
+| AI-07 | Reply Suggestions | सन्देशअनुसार reply सुझाव दिने। |
+| AI-08 | AI Summarizer | लामो text को सारांश बनाउने। |
+| AI-09 | AI Explain | कठिन शब्द वा वाक्यको अर्थ बुझाउने। |
+| AI-10 | Smart Email | Email लेख्न सहयोग गर्ने। |
+| AI-11 | AI Nepali Writing | शुद्ध नेपाली लेख्न सहयोग गर्ने। |
+| AI-12 | AI Prompt Assistant | प्रयोगकर्ताको prompt सुधार गर्ने। |
+
+AI सुविधाहरू optional हुनुपर्छ। सामान्य typing का लागि इन्टरनेट वा AI API आवश्यक हुनु हुँदैन।
+
+## I. Voice & Accessibility
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| VA-01 | Voice Typing | बोल्दा text लेख्ने। |
+| VA-02 | Nepali Speech Recognition | नेपाली आवाजलाई text बनाउने। |
+| VA-03 | English Speech Recognition | अंग्रेजी आवाजलाई text बनाउने। |
+| VA-04 | Speech Punctuation | आवाजअनुसार विराम चिह्न राख्ने। |
+| VA-05 | Haptic Feedback | Key थिच्दा vibration दिने। |
+| VA-06 | Sound Feedback | Key थिच्दा sound दिने। |
+| VA-07 | Large Keys | ठूला key प्रयोग गर्न दिने। |
+| VA-08 | High Contrast | स्पष्ट देखिने keyboard theme दिने। |
+| VA-09 | Key Preview | थिच्दा अक्षरको preview देखाउने। |
+| VA-10 | TalkBack Compatibility | Accessibility सेवा प्रयोग गर्न सहज बनाउने। |
+
+## J. Customization & Personalization
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| CU-01 | Light/Dark Mode | Light र Dark theme परिवर्तन गर्ने। |
+| CU-02 | Custom Background | आफ्नै तस्वीर background राख्ने। |
+| CU-03 | Keyboard Height | Keyboard को उचाइ मिलाउने। |
+| CU-04 | Key Size | Key को आकार मिलाउने। |
+| CU-05 | Key Spacing | Key बीचको दूरी मिलाउने। |
+| CU-06 | Font Customization | अक्षरको font र size परिवर्तन गर्ने। |
+| CU-07 | Key Border | Key को border परिवर्तन गर्ने। |
+| CU-08 | Key Shape | गोलो वा square key डिजाइन गर्ने। |
+| CU-09 | Sound Customization | Key sound परिवर्तन गर्ने। |
+| CU-10 | Vibration Customization | Vibration intensity मिलाउने। |
+| CU-11 | Layout Customization | Number row, toolbar आदि अनुकूलन गर्ने। |
+| CU-12 | Theme Store | थप theme उपलब्ध गराउने। |
+| CU-13 | One-Handed Layout | एक हातले प्रयोग गर्न मिलाउने। |
+| CU-14 | Keyboard Profiles | फरक settings profile सुरक्षित गर्ने। |
+
+## K. Privacy & Security
+
+यो अत्यन्त महत्त्वपूर्ण छ। Keyboard ले प्रयोगकर्ताले टाइप गर्ने लगभग सबै text हेर्न सक्ने भएकाले privacy पहिलो प्राथमिकता हुनुपर्छ।
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| PR-01 | Password Protection | Password typing मा prediction बन्द गर्ने। |
+| PR-02 | No Password Learning | Password बाट dictionary training नगर्ने। |
+| PR-03 | Incognito Mode | Sensitive typing मा learning र history बन्द गर्ने। |
+| PR-04 | Local Processing | सम्भव भएसम्म typing processing device मै गर्ने। |
+| PR-05 | Secure API Keys | API key सुरक्षित रूपमा राख्ने। |
+| PR-06 | Clipboard Security | Sensitive clipboard data सुरक्षित राख्ने। |
+| PR-07 | Permission Transparency | आवश्यक permission को कारण स्पष्ट देखाउने। |
+| PR-08 | Network Control | AI/Cloud सेवा बन्द गर्ने विकल्प दिने। |
+| PR-09 | No Keystroke Logging | प्रयोगकर्ताको typing history लुकेर collect नगर्ने। |
+| PR-10 | Data Clear | प्रयोगकर्ताले learning data मेटाउन सक्ने। |
+| PR-11 | Secure Field Detection | Password/secure field मा संवेदनशील सुविधाहरू स्वतः बन्द गर्ने। |
+| PR-12 | Privacy Dashboard | किबोर्डले कुन data प्रयोग गर्छ स्पष्ट देखाउने। |
+
+---
+
+# भाग 3: वास्तविक Android Keyboard मा हुनुपर्ने अतिरिक्त सुविधाहरू
+
+यी सामान्य प्रयोगकर्ताले प्रायः याद नगर्ने तर उत्पादनको गुणस्तर निर्धारण गर्ने विषय हुन्।
+
+| ID | Feature | एक लाइनमा काम |
+|---|---|---|
+| EX-01 | App-Specific Layout | प्रत्येक application को input type अनुसार keyboard देखाउने। |
+| EX-02 | Landscape Layout | फोन तेर्सो हुँदा keyboard मिलाउने। |
+| EX-03 | Tablet Layout | ठूलो screen अनुसार keyboard अनुकूल बनाउने। |
+| EX-04 | Split Keyboard | Tablet मा keyboard दुई भागमा बाँड्ने। |
+| EX-05 | Floating Mode | Keyboard लाई screen मा सार्न मिलाउने। |
+| EX-06 | Navigation Bar Insets | System navigation bar सँग नठोक्किने। |
+| EX-07 | Edge-to-Edge Support | आधुनिक Android screen layout सँग मिल्ने। |
+| EX-08 | Keyboard Animation | Keyboard खुल्दा र बन्द हुँदा smooth animation। |
+| EX-09 | Fast Startup | Keyboard छिटो खुल्ने। |
+| EX-10 | Low Memory Usage | कम RAM प्रयोग गर्ने। |
+| EX-11 | Rotation Handling | Screen rotate हुँदा state सुरक्षित राख्ने। |
+| EX-12 | App Switching | App परिवर्तन गर्दा keyboard state ठीक राख्ने। |
+| EX-13 | Hardware Keyboard Support | Physical keyboard जोड्दा उचित व्यवहार गर्ने। |
+| EX-14 | External Display Support | बाह्य display मा उपयुक्त layout दिने। |
+| EX-15 | System Theme Detection | Android को system theme पहिचान गर्ने। |
+| EX-16 | Keyboard Language Persistence | App परिवर्तन गर्दा language preference कायम राख्ने। |
+| EX-17 | Input Connection Recovery | App ले connection बन्द गर्दा keyboard सुरक्षित रूपमा recover गर्ने। |
+| EX-18 | Accessibility Insets | Accessibility controls सँग राम्रोसँग काम गर्ने। |
+
+---
+
+# भाग 4: कुन कुरा कसरी जाँच्ने?
+
+हामीले सबै सुविधा एकैपटक थप्ने होइन। पहिले audit, त्यसपछि bug fixing र अन्त्यमा integration गर्नुपर्छ।
+
+### Phase 1 – Core Functionality Audit
+
+| Test | परीक्षण गर्ने तरिका | Expected Result |
+|---|---|---|
+| Backspace | अक्षर टाइप गरी Delete लामो समय थिच्ने। | लगातार Delete |
+| Word Delete | Backspace gesture प्रयोग गर्ने। | पूरा शब्द Delete |
+| Nepali Delete | `नमस्ते नेपाल` टाइप गरी Delete गर्ने। | अक्षर नबिग्रने |
+| Emoji Delete | एउटा emoji हटाउने। | पूरा emoji हट्ने |
+| Email | Gmail को To field खोल्ने। | Email layout |
+| Password | Password field खोल्ने। | Secure layout |
+| Phone | Phone number field खोल्ने। | Dial pad |
+| Decimal | Amount field खोल्ने। | Decimal keypad |
+| URL | Browser address bar खोल्ने। | URL layout |
+| OTP | OTP field खोल्ने। | Numeric layout |
+| Cursor | Space मा swipe गर्ने। | Cursor सर्ने |
+| Selection | Text select गरी Cut गर्ने। | सही text हट्ने |
+| Rotation | Keyboard खुलेको अवस्थामा फोन घुमाउने। | Layout ठीक रहने |
+| Theme | Light बाट Dark गर्ने। | तुरुन्त लागू हुने |
+
+### Phase 2 – App Compatibility Testing
+
+यी application मा परीक्षण गर्नुपर्छ:
+
+1. Google Chrome
+2. Gmail
+3. WhatsApp
+4. Facebook
+5. Messenger
+6. Google Search
+7. YouTube Search
+8. Google Keep
+9. Phone Dialer
+10. Contacts
+11. Banking applications
+12. Notes applications
+
+एउटै application भित्र पनि फरक input field ले फरक `inputType` दिन सक्छ। त्यसैले प्रत्येक field परीक्षण गर्नुपर्छ।
+
+### Phase 3 – Regression Testing
+
+एउटा सुविधा सुधार्दा पुराना सुविधा बिग्रिएका छन् कि छैनन् जाँच गर्ने।
+
+उदाहरण:
+
+- Backspace सुधार गर्दा Nepali transliteration बिग्रनु हुँदैन।
+- Email layout थप्दा normal QWERTY बिग्रनु हुँदैन।
+- Numeric keypad थप्दा calculator input बिग्रनु हुँदैन।
+- Toolbar परिवर्तन गर्दा keyboard height गलत हुनु हुँदैन।
+- Theme परिवर्तन गर्दा key size परिवर्तन हुनु हुँदैन।
+
+---
+
+# भाग 5: Google AI Studio का लागि Master Implementation Prompt
+
+अब सबैभन्दा महत्त्वपूर्ण भाग।
+
+तलको Prompt Google AI Studio मा हालेर आफ्नो existing project मा काम गराउनुहोस्।
+
+यो Prompt नयाँ Keyboard बनाउन होइन, **अहिले बनिरहेको MindSparQ Keyboard को code audit, bug fixing, feature gap analysis र existing architecture कायम राखेर improvement गर्न** हो।
+
+# MINDSparQ KEYBOARD
+## COMPLETE PROFESSIONAL KEYBOARD AUDIT, BUG FIXING & FEATURE INTEGRATION
+
+Act as a senior Android keyboard engineer, Kotlin architect, Jetpack Compose specialist, UX researcher, accessibility engineer, and mobile security auditor.
+
+Your task is to transform the existing MindSparQ Keyboard into a production-quality Android keyboard comparable to Gboard and Microsoft SwiftKey.
+
+IMPORTANT:
+This is an EXISTING PROJECT.
+
+Do not create a new project.
+Do not replace the existing architecture without justification.
+Do not delete working features.
+Do not use fake implementations, placeholder buttons, simulated functionality, or dummy data.
+Do not claim that a feature works without testing it.
+
+TECHNOLOGY:
+- Kotlin
+- Native Android Input Method Service (IME)
+- Jetpack Compose where appropriate
+- Existing project architecture
+- Existing Gemini/OpenRouter integrations
+- Existing Room database and preferences architecture
+
+==================================================
+PHASE 1: COMPLETE SOURCE CODE AUDIT
+==================================================
+
+Inspect the entire project before changing anything.
+
+Analyze:
+
+1. AndroidManifest.xml
+2. InputMethodService implementation
+3. Keyboard rendering system
+4. Key event handling
+5. Backspace and delete implementation
+6. InputConnection handling
+7. EditorInfo detection
+8. Keyboard layout management
+9. English keyboard
+10. Nepali Unicode keyboard
+11. Romanized Nepali transliteration
+12. Symbol layouts
+13. Number layouts
+14. Emoji system
+15. Clipboard system
+16. Suggestions and autocorrect
+17. Voice typing
+18. AI integration
+19. Theme system
+20. Keyboard settings
+21. Data persistence
+22. Privacy and permissions
+23. Accessibility
+24. Device compatibility
+25. Performance and memory usage
+
+Create a detailed audit report.
+
+For every feature, classify it as:
+
+- IMPLEMENTED AND VERIFIED
+- IMPLEMENTED BUT BUGGY
+- PARTIALLY IMPLEMENTED
+- UI ONLY
+- NOT IMPLEMENTED
+- NOT APPLICABLE
+
+Do not mark UI-only functionality as implemented.
+
+Identify duplicate logic, dead code, incorrect event handling, memory leaks, and architecture problems.
+
+==================================================
+PHASE 2: BACKSPACE & DELETE ENGINE
+==================================================
+
+Implement a professional deletion system.
+
+Requirements:
+
+1. Single tap deletes one complete grapheme cluster.
+2. Long press continuously deletes text.
+3. Continuous deletion must not depend on repeated manual taps.
+4. Add configurable repeat speed.
+5. Add progressive acceleration.
+6. Add word deletion.
+7. Add sentence deletion through an editing action.
+8. Add selection deletion.
+9. Add undo support where the editor permits it.
+10. Support Nepali Unicode.
+11. Support Devanagari matras.
+12. Support conjunct characters.
+13. Support emoji and emoji modifiers.
+14. Support ZWJ emoji sequences.
+15. Prevent deleting unrelated text.
+16. Correctly handle cursor positions.
+17. Cancel deletion immediately when the finger is released.
+
+Implement safe Unicode grapheme segmentation.
+
+Do not simply delete UTF-16 code units.
+
+Use an appropriate grapheme segmentation strategy and test it with Nepali and emoji examples.
+
+Ensure long-press timers are cancelled on:
+- ACTION_UP
+- ACTION_CANCEL
+- Keyboard disposal
+- Input connection changes
+
+==================================================
+PHASE 3: INTELLIGENT INPUT FIELD DETECTION
+==================================================
+
+Use Android EditorInfo and InputConnection metadata.
+
+Automatically detect:
+
+- Normal text
+- Email address
+- Password
+- Visible password
+- Web password
+- Numeric password
+- Phone number
+- Decimal number
+- Signed number
+- URL
+- Search
+- Username
+- OTP
+- Date
+- Time
+
+Implement proper keyboard layouts for each input type.
+
+EMAIL:
+- @
+- .
+- .com
+- _
+- -
+- Easy symbol access
+
+PASSWORD:
+- Disable predictive text.
+- Disable autocorrection.
+- Disable personal learning.
+- Do not save typed password in clipboard history.
+- Do not transmit password text to AI.
+- Avoid displaying password content in logs.
+
+PHONE:
+- Dedicated numeric dial pad.
+- 0–9
+- +
+- *
+- #
+- Appropriate Done/Next actions.
+
+NUMERIC:
+- 0–9
+- Decimal point where applicable.
+- Negative sign where applicable.
+
+URL:
+- .
+- /
+- :
+- _
+- -
+- .com shortcut
+
+OTP:
+- Appropriate numeric layout.
+- Respect field length and editor behavior.
+
+IMPORTANT:
+Never assume every numeric field is a phone number.
+
+Respect input variations and flags.
+
+==================================================
+PHASE 4: COMPLETE TYPING EXPERIENCE
+==================================================
+
+Audit and integrate:
+
+- Swipe typing
+- Predictive typing
+- Autocorrect
+- Personal dictionary
+- Next-word prediction
+- Double-space period
+- Auto capitalization
+- Caps Lock
+- Long-press symbols
+- Number row
+- Cursor control
+- Text selection
+- Copy
+- Cut
+- Paste
+- Select All
+- Undo/Redo
+- Text replacement
+- Smart punctuation
+- Contextual suggestions
+
+Every feature must have working logic and appropriate settings.
+
+==================================================
+PHASE 5: GESTURE ENGINE
+==================================================
+
+Implement configurable gestures:
+
+- Swipe left/right on Space for cursor movement.
+- Swipe left on Backspace for word deletion.
+- Long-press Backspace for continuous deletion.
+- Long-press punctuation for alternate symbols.
+- Long-press numbers for symbols.
+- Swipe between keyboard layers.
+- One-handed keyboard mode.
+- Floating keyboard mode.
+- Configurable keyboard resize.
+- Toolbar navigation gestures.
+
+Prevent gesture conflicts.
+
+Use a consistent coordinate system for gesture recognition.
+
+==================================================
+PHASE 6: CLIPBOARD SYSTEM
+==================================================
+
+Implement:
+
+- Clipboard history
+- Pin items
+- Delete items
+- Search clipboard
+- Quick paste
+- Categories
+- Expiration
+- Privacy protection
+- Local storage
+
+Never silently collect sensitive clipboard content.
+
+==================================================
+PHASE 7: NEPALI AND ENGLISH ENGINE
+==================================================
+
+Implement and verify:
+
+- English QWERTY
+- Romanized Nepali
+- Direct Nepali Unicode
+- Mixed Nepali-English typing
+- Nepali suggestions
+- Nepali autocorrect
+- Nepali dictionary
+- Unicode normalization
+- Matra handling
+- Conjunct character handling
+- Language switching
+- Language persistence
+- Custom vocabulary
+
+Examples to test:
+
+namaste -> नमस्ते
+nepal -> नेपाल
+ma ghar janchhu -> म घर जान्छु।
+
+Do not force transliteration when the user intends to type English.
+
+==================================================
+PHASE 8: ADVANCED FEATURES
+==================================================
+
+Audit and implement:
+
+- Emoji search
+- Recent emoji
+- Emoji categories
+- GIF support
+- Stickers
+- Kaomoji
+- Voice typing
+- Nepali voice recognition
+- English voice recognition
+- AI grammar correction
+- AI rewriting
+- Translation
+- Professional writing
+- Text summarization
+- AI reply suggestions
+
+AI functionality must remain optional.
+
+Normal typing must work offline.
+
+==================================================
+PHASE 9: CUSTOMIZATION
+==================================================
+
+Verify:
+
+- Light and dark themes
+- Custom background
+- Keyboard height
+- Key size
+- Key spacing
+- Font size
+- Key shape
+- Key border
+- Sound
+- Haptic feedback
+- One-handed mode
+- Floating mode
+- Number row
+- Toolbar customization
+- Theme persistence
+
+Every slider and switch must actually update the keyboard.
+
+Do not implement settings that only change the settings screen.
+
+==================================================
+PHASE 10: SECURITY
+==================================================
+
+Implement:
+
+- Secure password handling
+- Incognito mode
+- No password learning
+- No keystroke logging
+- Secure API key management
+- Clipboard protection
+- Optional cloud AI
+- Local processing where possible
+- Permission transparency
+- User-controlled data deletion
+
+Respect Android privacy and security restrictions.
+
+==================================================
+PHASE 11: DEVICE AND APPLICATION COMPATIBILITY
+==================================================
+
+Test:
+
+- Gmail
+- Chrome
+- WhatsApp
+- Messenger
+- Facebook
+- Google Search
+- YouTube
+- Contacts
+- Phone Dialer
+- Notes
+- Banking applications
+
+Test:
+
+- Portrait
+- Landscape
+- Screen rotation
+- Keyboard reopening
+- Application switching
+- Small screens
+- Large screens
+- Tablets
+- Android navigation bars
+- Accessibility services
+
+==================================================
+PHASE 12: AUTOMATED TESTING
+==================================================
+
+Create tests for:
+
+1. Backspace single deletion.
+2. Long-press deletion.
+3. Accelerated deletion.
+4. Word deletion.
+5. Nepali grapheme deletion.
+6. Emoji deletion.
+7. Email input detection.
+8. Password input detection.
+9. Phone input detection.
+10. Numeric input detection.
+11. URL input detection.
+12. Cursor movement.
+13. Selection handling.
+14. Clipboard operations.
+15. Theme persistence.
+16. Keyboard resizing.
+17. Language switching.
+18. Input connection recovery.
+19. Gesture recognition.
+20. Memory and performance.
+
+Use unit tests, integration tests, and Android IME instrumentation tests where appropriate.
+
+==================================================
+PHASE 13: IMPLEMENTATION RULES
+==================================================
+
+Follow this exact sequence:
+
+STEP 1:
+Complete source code audit.
+
+STEP 2:
+Produce existing-versus-missing feature matrix.
+
+STEP 3:
+Identify critical bugs.
+
+STEP 4:
+Fix critical typing and deletion bugs.
+
+STEP 5:
+Implement contextual keyboard layouts.
+
+STEP 6:
+Implement gesture and editing features.
+
+STEP 7:
+Improve multilingual typing.
+
+STEP 8:
+Implement clipboard and customization.
+
+STEP 9:
+Implement advanced AI and voice functionality.
+
+STEP 10:
+Complete privacy and security audit.
+
+STEP 11:
+Run automated tests.
+
+STEP 12:
+Build debug APK.
+
+STEP 13:
+Test on a real Android device.
+
+STEP 14:
+Generate final audit report.
+
+For each implementation:
+
+- Identify the relevant source files.
+- Explain the existing problem.
+- Explain the root cause.
+- Implement the correction.
+- Run relevant tests.
+- Report test results.
+- List remaining limitations.
+
+Do not overwrite working functionality unnecessarily.
+
+Do not introduce unnecessary dependencies.
+
+Avoid oversized Kotlin files.
+
+Keep business logic, rendering, state management, and input handling modular.
+
+Maintain low RAM and CPU usage.
+
+==================================================
+FINAL DELIVERABLES
+==================================================
+
+Produce:
+
+1. Complete source code audit.
+2. Existing vs missing feature matrix.
+3. Critical bug report.
+4. Root cause analysis.
+5. Implementation report.
+6. Modified file list.
+7. Automated test report.
+8. Device compatibility report.
+9. Security report.
+10. Final APK build report.
+11. Remaining known issues.
+
+FINAL QUALITY REQUIREMENT:
+
+MindSparQ Keyboard must behave like a reliable professional Android keyboard, not merely look like one.
+
+No dead buttons.
+No fake features.
+No broken input fields.
+No accidental text deletion.
+No Unicode corruption.
+No silent data collection.
+No untested claims.
+
+Preserve the existing project and implement improvements incrementally.
+
+---
+
+# भाग 6: कुन क्रममा काम गर्ने?
+
+मेरो सिफारिसमा ५ चरणमा काम गर्नु राम्रो हुन्छ।
+
+| चरण | काम | प्राथमिकता |
+|---|---|---|
+| Phase 1 | Backspace, Unicode, InputType bugs | अत्यन्त उच्च |
+| Phase 2 | Email, Password, Phone, Numeric layouts | अत्यन्त उच्च |
+| Phase 3 | Gestures, Clipboard, Editing | उच्च |
+| Phase 4 | Nepali-English intelligence, AI, Voice | उच्च |
+| Phase 5 | Themes, Accessibility, Performance, Security | उच्च |
+
+### एउटा विशेष प्राविधिक सुझाव
+
+तपाईंको Keyboard मा Backspace, Email detection, Password detection र Numeric layouts का लागि छुट्टाछुट्टै logic छरिएर राख्नुको सट्टा यी चारवटा मुख्य engine बनाउनु उपयुक्त हुन्छ:
+
+1. **InputContextEngine** – कुन प्रकारको field मा टाइप भइरहेको छ बुझ्ने।
+2. **TextEditingEngine** – Backspace, Delete, Undo, Selection, Cursor व्यवस्थापन गर्ने।
+3. **GestureRecognitionEngine** – Swipe, Long Press, Drag व्यवस्थापन गर्ने।
+4. **KeyboardLayoutEngine** – Input type अनुसार सही keyboard layout देखाउने।
+
+यसले भविष्यमा नयाँ सुविधाहरू थप्दा एउटा सुधारले अर्को सुविधा बिगार्ने जोखिम कम गर्छ।
+
+---
+
+## भाग 7: अन्तिम Verification Checklist
+
+काम सकिएपछि यी परीक्षण पास हुनुपर्छ।
+
+| परीक्षण | अपेक्षित नतिजा |
+|---|---|
+| Backspace एकपटक | एउटा grapheme हट्ने |
+| Backspace Hold | लगातार Delete हुने |
+| Backspace Swipe | पूरा शब्द हट्ने |
+| नेपाली अक्षर Delete | मात्रा नबिग्रने |
+| Emoji Delete | पूरा emoji हट्ने |
+| Gmail Email Field | `@` देखिने |
+| Password Field | Secure layout |
+| Phone Field | ठूलो Numeric Dial Pad |
+| Amount Field | Decimal keypad |
+| Browser URL | URL symbols |
+| Space Swipe | Cursor सर्ने |
+| Clipboard | History सुरक्षित र व्यवस्थित |
+| Dark Mode | तुरुन्त परिवर्तन |
+| Keyboard Height | सही रूपमा लागू |
+| App Switching | Keyboard नअड्किने |
+| Offline Typing | सामान्य typing चलिरहने |
+
+**नियम:** यी सबैलाई केवल UI मा देखिएर पास भएको मान्ने होइन। वास्तविक फोनमा टाइप गरेर परीक्षण गर्नुपर्छ।
+
+---
+
+## एउटा महत्त्वपूर्ण कुरा: अहिलेको Repository को वास्तविक अवस्था
+
+तपाईंको GitHub repository `MindSparQ-EcoSystem/MindSparQ-Keyboard` पहिचान भएको छ। तर यो प्रयासमा यसको सम्पूर्ण source code सफलतापूर्वक पढ्न नसकिएकाले कुन सुविधा अहिले छ र कुन छैन भन्ने अन्तिम दाबी म गर्न सक्दिनँ।
+
+Repository: [MindSparQ Keyboard – GitHub](https://github.com/MindSparQ-EcoSystem/MindSparQ-Keyboard?utm_source=chatgpt.com)
+
+त्यसैले Google AI Studio लाई माथिको Prompt दिँदा पहिले **Existing vs Missing Feature Matrix** बनाउन लगाउनुहोस्। त्यसपछि मात्र implementation गर्न लगाउनुहोस्।
+
+मेरो अन्तिम सुझाव: MindSparQ Keyboard को सबैभन्दा ठूलो प्रतिस्पर्धात्मक विशेषता यसको **Nepali-English Intelligence + Excellent Typing Experience + AI Assistance** हुनुपर्छ। Gboard का सामान्य सुविधाहरू पूरा गर्ने मात्र होइन, नेपाली प्रयोगकर्ताले विशेष रूपमा खोज्ने सुविधा अझ राम्रो बनाउनु नै हाम्रो वास्तविक USP हुनेछ।

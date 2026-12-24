@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +53,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import com.example.core.data.LocalAppStrings
+import com.example.core.data.resolveAppStrings
 import com.example.core.security.configureAppCheck
 import com.example.ui.MindSparQViewModel
 import com.google.android.play.core.install.InstallStateUpdatedListener
@@ -76,19 +80,13 @@ import com.example.ui.screens.VaultPrivacyHubScreen
 import com.example.ui.screens.VoiceSettingsScreen
 import com.example.ui.screens.WelcomeOnboardingScreen
 import com.example.ui.theme.MindSparQTheme
+import com.example.ui.theme.resolveIsDarkTheme
 
 private data class TopLevelNavItem(
     val route: String,
     val label: String,
     val icon: ImageVector,
     val testTag: String
-)
-
-private val TOP_LEVEL_ITEMS = listOf(
-    TopLevelNavItem(AppRoutes.HOME, "Home", Icons.Default.Home, "nav_home"),
-    TopLevelNavItem(AppRoutes.CUSTOMIZE_HUB, "Customize", Icons.Default.Tune, "nav_customize"),
-    TopLevelNavItem(AppRoutes.AI_HUB, "AI & Voice", Icons.Default.AutoAwesome, "nav_ai"),
-    TopLevelNavItem(AppRoutes.VAULT_HUB, "Vault", Icons.Default.Security, "nav_vault")
 )
 
 class MainActivity : ComponentActivity() {
@@ -101,11 +99,18 @@ class MainActivity : ComponentActivity() {
         pendingRouteState = intent?.getStringExtra("open_route")
         enableEdgeToEdge()
         setContent {
-            MindSparQTheme {
-                MindSparQAppRoot(
-                    pendingRoute = pendingRouteState,
-                    onConsumePendingRoute = { pendingRouteState = null }
-                )
+            val viewModel: MindSparQViewModel = viewModel()
+            val config by viewModel.config.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val appStrings = remember(config.appLanguage) { resolveAppStrings(config.appLanguage) }
+            MindSparQTheme(darkTheme = resolveIsDarkTheme(config, systemDark)) {
+                CompositionLocalProvider(LocalAppStrings provides appStrings) {
+                    MindSparQAppRoot(
+                        viewModel = viewModel,
+                        pendingRoute = pendingRouteState,
+                        onConsumePendingRoute = { pendingRouteState = null }
+                    )
+                }
             }
         }
     }
@@ -130,6 +135,15 @@ fun MindSparQAppRoot(
     val imeStatus by viewModel.imeStatus.collectAsState()
     val clips by viewModel.clips.collectAsState()
     val snippets by viewModel.snippets.collectAsState()
+    val strings = LocalAppStrings.current
+    val topLevelItems = remember(strings) {
+        listOf(
+            TopLevelNavItem(AppRoutes.HOME, strings.navHome, Icons.Default.Home, "nav_home"),
+            TopLevelNavItem(AppRoutes.CUSTOMIZE_HUB, strings.navCustomize, Icons.Default.Tune, "nav_customize"),
+            TopLevelNavItem(AppRoutes.AI_HUB, strings.navAiVoice, Icons.Default.AutoAwesome, "nav_ai"),
+            TopLevelNavItem(AppRoutes.VAULT_HUB, strings.navVault, Icons.Default.Security, "nav_vault")
+        )
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -239,7 +253,7 @@ fun MindSparQAppRoot(
             bottomBar = {
                 if (showTopLevelChrome && !useRail) {
                     NavigationBar(windowInsets = WindowInsets.navigationBars) {
-                        TOP_LEVEL_ITEMS.forEach { item ->
+                        topLevelItems.forEach { item ->
                             NavigationBarItem(
                                 selected = currentRoute == item.route,
                                 onClick = { navigateTopTab(item.route) },
@@ -259,7 +273,7 @@ fun MindSparQAppRoot(
             ) {
                 if (showTopLevelChrome && useRail) {
                     NavigationRail(modifier = Modifier.fillMaxHeight()) {
-                        TOP_LEVEL_ITEMS.forEach { item ->
+                        topLevelItems.forEach { item ->
                             NavigationRailItem(
                                 selected = currentRoute == item.route,
                                 onClick = { navigateTopTab(item.route) },
@@ -278,7 +292,16 @@ fun MindSparQAppRoot(
                     ) {
                         composable(AppRoutes.WELCOME) {
                             WelcomeOnboardingScreen(
+                                selectedAppLanguage = config.appLanguage,
                                 imeStatus = imeStatus,
+                                onSelectAppLanguage = { lang ->
+                                    viewModel.updateConfig {
+                                        it.copy(
+                                            appLanguage = lang,
+                                            activeLanguage = lang.defaultInputMode
+                                        )
+                                    }
+                                },
                                 onRefreshStatus = { viewModel.refreshImeStatus() },
                                 onFinishOnboarding = {
                                     userRequestedWelcome = false

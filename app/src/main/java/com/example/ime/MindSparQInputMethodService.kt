@@ -36,7 +36,12 @@ import com.example.core.data.KeyboardConfigState
 import com.example.core.di.AppContainer
 import com.example.core.security.PrivacyGuard
 import com.example.engine.voice.VoiceInputController
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import com.example.core.data.LocalAppStrings
+import com.example.core.data.resolveAppStrings
 import com.example.ui.theme.MindSparQTheme
+import com.example.ui.theme.resolveIsDarkTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,6 +71,7 @@ class MindSparQInputMethodService :
 
     private var isSensitiveField by mutableStateOf(false)
     private var isPasswordField by mutableStateOf(false)
+    private var fieldContext by mutableStateOf(InputFieldContext.DEFAULT)
     private var inputSessionKey by mutableIntStateOf(0)
 
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
@@ -116,6 +122,7 @@ class MindSparQInputMethodService :
 
     override fun onCreateInputView(): View {
         val bridge = ImeInputConnectionBridge(
+            context = this,
             inputConnectionProvider = { currentInputConnection },
             editorInfoProvider = { currentInputEditorInfo },
             onSwitchToNextIme = {
@@ -144,34 +151,39 @@ class MindSparQInputMethodService :
             setContent {
                 val config by container.preferences.configFlow.collectAsState(initial = latestConfig)
                 val voiceState by voiceController.state.collectAsState()
-                MindSparQTheme {
-                    MindSparQKeyboardSurface(
-                        container = container,
-                        config = config,
-                        bridge = bridge,
-                        isSensitiveField = isSensitiveField,
-                        isPasswordField = isPasswordField,
-                        isInSystemIme = true,
-                        inputSessionKey = inputSessionKey,
-                        applySystemNavBarPadding = true,
-                        voiceController = voiceController,
-                        voiceState = voiceState,
-                        onOpenSettingsApp = { route ->
-                            runCatching {
-                                val launch = Intent(this@MindSparQInputMethodService, MainActivity::class.java).apply {
-                                    addFlags(
-                                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                            Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                    )
-                                    putExtra("open_route", route)
+                val systemDark = isSystemInDarkTheme()
+                val strings = resolveAppStrings(config.appLanguage)
+                CompositionLocalProvider(LocalAppStrings provides strings) {
+                    MindSparQTheme(darkTheme = resolveIsDarkTheme(config, systemDark)) {
+                        MindSparQKeyboardSurface(
+                            container = container,
+                            config = config,
+                            bridge = bridge,
+                            fieldContext = fieldContext,
+                            isSensitiveField = isSensitiveField || fieldContext.isSecureField,
+                            isPasswordField = isPasswordField || fieldContext.isPasswordField,
+                            isInSystemIme = true,
+                            inputSessionKey = inputSessionKey,
+                            applySystemNavBarPadding = true,
+                            voiceController = voiceController,
+                            voiceState = voiceState,
+                            onOpenSettingsApp = { route ->
+                                runCatching {
+                                    val launch = Intent(this@MindSparQInputMethodService, MainActivity::class.java).apply {
+                                        addFlags(
+                                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                        )
+                                        putExtra("open_route", route)
+                                    }
+                                    startActivity(launch)
                                 }
-                                startActivity(launch)
-                            }
-                        },
-                        onSwitchSystemIme = { bridge.switchToNextSystemIme() },
-                        onKeyFeedback = { performKeyFeedback(config) }
-                    )
+                            },
+                            onSwitchSystemIme = { bridge.switchToNextSystemIme() },
+                            onKeyFeedback = { performKeyFeedback(config) }
+                        )
+                    }
                 }
             }
         }
@@ -191,15 +203,17 @@ class MindSparQInputMethodService :
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        isPasswordField = PrivacyGuard.isPasswordField(attribute)
-        isSensitiveField = PrivacyGuard.isSensitiveInputField(attribute)
+        fieldContext = InputContextEngine.analyze(attribute, latestConfig.smartContextLayoutsEnabled)
+        isPasswordField = PrivacyGuard.isPasswordField(attribute) || fieldContext.isPasswordField
+        isSensitiveField = PrivacyGuard.isSensitiveInputField(attribute) || fieldContext.isSecureField
         inputSessionKey++
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        isPasswordField = PrivacyGuard.isPasswordField(info)
-        isSensitiveField = PrivacyGuard.isSensitiveInputField(info)
+        fieldContext = InputContextEngine.analyze(info, latestConfig.smartContextLayoutsEnabled)
+        isPasswordField = PrivacyGuard.isPasswordField(info) || fieldContext.isPasswordField
+        isSensitiveField = PrivacyGuard.isSensitiveInputField(info) || fieldContext.isSecureField
         inputSessionKey++
         voiceController.refreshCapabilities(latestConfig.voiceLanguageTag)
         moveLifecycleTo(Lifecycle.State.RESUMED)
@@ -207,6 +221,7 @@ class MindSparQInputMethodService :
         serviceScope.launch {
             runCatching {
                 latestConfig = container.preferences.configFlow.first()
+                fieldContext = InputContextEngine.analyze(info, latestConfig.smartContextLayoutsEnabled)
             }
         }
     }
