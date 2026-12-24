@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "organization": "MindSparQ-EcoSystem",
+  "repository": "MindSparQ-Keyboard",
+  "visibility": "PUBLIC",
+  "description": "Multilingual AI keyboard with Nepali Unicode, Romanized Nepali, smart clipboard, voice typing, and live customization.",
+  "primary_language": "Kotlin",
+  "default_branch": "main",
+  "topics": [
+    "android",
+    "applications",
+    "kotlin"
+  ],
+  "status": "Initial integration; project audit pending",
+  "preserve_existing_architecture": true,
+  "audit_before_modification": true,
+  "no_secrets_in_git": true,
+  "production_deployment_requires_approval": true
+}
