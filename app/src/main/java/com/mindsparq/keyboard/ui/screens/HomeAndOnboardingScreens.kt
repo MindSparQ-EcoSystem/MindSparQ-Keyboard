@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Check
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.FontDownload
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Language
@@ -690,7 +690,7 @@ fun HomeDashboardScreen(
                                         .padding(horizontal = 6.dp, vertical = 4.dp)
                                         .testTag("home_open_guide_btn")
                                 ) {
-                                    Icon(Icons.Default.HelpOutline, contentDescription = null, tint = Color(0xFFBDF5EE), modifier = Modifier.size(14.dp))
+                                    Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = Color(0xFFBDF5EE), modifier = Modifier.size(14.dp))
                                     Text(
                                         text = strings.guide,
                                         color = Color(0xFFBDF5EE),

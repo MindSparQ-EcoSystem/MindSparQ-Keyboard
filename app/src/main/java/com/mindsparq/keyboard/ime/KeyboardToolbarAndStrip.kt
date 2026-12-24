@@ -216,7 +216,13 @@ internal fun SmartToolbarRow(
                         ToolbarActionId.DICTIONARY -> Icons.Default.Book
                         ToolbarActionId.SETTINGS -> Icons.Default.Settings
                     }
-                    val enabled = !(isSensitiveField && (action == ToolbarActionId.AI_ASSISTANT || action == ToolbarActionId.WRITING_TOOLS))
+                    val enabled = !(isSensitiveField && (
+                        action == ToolbarActionId.AI_ASSISTANT ||
+                            action == ToolbarActionId.WRITING_TOOLS ||
+                            action == ToolbarActionId.TRANSLATE ||
+                            action == ToolbarActionId.VOICE ||
+                            action == ToolbarActionId.CLIPBOARD
+                        ))
                     Box(
                         modifier = Modifier
                             .height(chipHeight)
@@ -297,6 +303,9 @@ internal fun PredictionStrip(
     mathResult: String?,
     activeLanguage: InputLanguageMode,
     fancyFontStyle: FancyFontStyle,
+    recentClipText: String? = null,
+    onPasteRecentClip: () -> Unit = {},
+    onDismissRecentClip: () -> Unit = {},
     onOpenLanguagePicker: () -> Unit,
     onOpenFancyFonts: () -> Unit,
     onSelectContextChip: (String) -> Unit,
@@ -371,6 +380,47 @@ internal fun PredictionStrip(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (!recentClipText.isNullOrBlank()) {
+                        item(key = "smart_paste_pill") {
+                            val preview = recentClipText.replace('\n', ' ').trim().let {
+                                if (it.length > 22) it.take(22) + "…" else it
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.accent.copy(alpha = 0.20f))
+                                    .clickable(onClick = onPasteRecentClip)
+                                    .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                                    .testTag("smart_paste_suggestion_pill"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentPaste,
+                                    contentDescription = "Paste recent clip",
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = preview,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "×",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.accent.copy(alpha = 0.78f),
+                                    modifier = Modifier
+                                        .clickable(onClick = onDismissRecentClip)
+                                        .padding(horizontal = 3.dp)
+                                )
+                            }
+                        }
+                    }
                     items(contextChips) { chipToken ->
                         Box(
                             modifier = Modifier

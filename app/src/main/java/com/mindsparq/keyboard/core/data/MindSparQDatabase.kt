@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,7 @@ import kotlinx.coroutines.launch
         OfflineModelEntity::class,
         FeatureFlagEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class MindSparQDatabase : RoomDatabase() {
@@ -42,6 +43,12 @@ abstract class MindSparQDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: MindSparQDatabase? = null
 
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ai_models_cache ADD COLUMN releasedAtEpoch INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): MindSparQDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -49,6 +56,7 @@ abstract class MindSparQDatabase : RoomDatabase() {
                     MindSparQDatabase::class.java,
                     "mindsparq_keyboard.db"
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .addCallback(SeedCallback())
                     .build()
                     .also { INSTANCE = it }
@@ -74,8 +82,19 @@ abstract class MindSparQDatabase : RoomDatabase() {
                 CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
                         INSTANCE?.let { instance ->
-                            if (instance.aiRegistryDao().getProvider("GEMINI_BYOK") == null) {
-                                seedGeminiByokProvider(instance.aiRegistryDao())
+                            val aiDao = instance.aiRegistryDao()
+                            val existing = aiDao.getProvider("GEMINI_BYOK")
+                            if (existing == null) {
+                                seedGeminiByokProvider(aiDao)
+                            } else if (existing.lastCheckedAt == 0L) {
+                                val cached = aiDao.getModelsForProviderOnce("GEMINI_BYOK")
+                                val hasOnlyLegacy = cached.isEmpty() || cached.none {
+                                    com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.isGeminiModernOrNamed(it)
+                                }
+                                if (hasOnlyLegacy) {
+                                    aiDao.clearModelsForProvider("GEMINI_BYOK")
+                                    seedGeminiByokProvider(aiDao)
+                                }
                             }
                         }
                     }
@@ -90,46 +109,104 @@ abstract class MindSparQDatabase : RoomDatabase() {
                     displayName = "Gemini API Key (Direct)",
                     baseUrl = "https://generativelanguage.googleapis.com/v1beta",
                     credentialAlias = "gemini_byok_key",
-                    selectedModelId = "gemini-2.5-flash",
-                    fallbackModelId = "gemini-2.5-flash-lite",
+                    selectedModelId = "gemini-3.5-pro",
+                    fallbackModelId = "gemini-3.5-flash",
                     freeOnly = false,
-                    maxOutputTokens = 4096,
+                    maxOutputTokens = 8192,
                     timeoutMs = 30_000L,
                     enabled = true,
-                    lastStatus = "Enter your Gemini API key & tap Validate"
+                    lastStatus = "Enter your Gemini API key & tap Save & Validate to sync latest models"
                 )
             )
             aiDao.upsertModels(
                 listOf(
                     AiModelCacheEntity(
-                        compositeId = "GEMINI_BYOK:gemini-2.5-flash",
+                        compositeId = "GEMINI_BYOK:gemini-4-helium",
                         providerId = "GEMINI_BYOK",
-                        modelId = "gemini-2.5-flash",
-                        displayName = "Gemini 2.5 Flash",
-                        contextLength = 1_048_576,
-                        isFree = true,
-                        supportsStreaming = true,
-                        capabilities = "Fast, intelligent direct Gemini API model"
-                    ),
-                    AiModelCacheEntity(
-                        compositeId = "GEMINI_BYOK:gemini-2.5-pro",
-                        providerId = "GEMINI_BYOK",
-                        modelId = "gemini-2.5-pro",
-                        displayName = "Gemini 2.5 Pro",
-                        contextLength = 1_048_576,
+                        modelId = "gemini-4-helium",
+                        displayName = "Gemini 4 Helium",
+                        contextLength = 2_000_000,
                         isFree = false,
                         supportsStreaming = true,
-                        capabilities = "Deep reasoning & complex writing via Gemini API key"
+                        capabilities = "Next-gen Helium generation flagship model",
+                        releasedAtEpoch = 1_766_000_000L
                     ),
                     AiModelCacheEntity(
-                        compositeId = "GEMINI_BYOK:gemini-2.5-flash-lite",
+                        compositeId = "GEMINI_BYOK:gemini-4-hydrogen",
                         providerId = "GEMINI_BYOK",
-                        modelId = "gemini-2.5-flash-lite",
-                        displayName = "Gemini 2.5 Flash-Lite",
+                        modelId = "gemini-4-hydrogen",
+                        displayName = "Gemini 4 Hydrogen",
+                        contextLength = 2_000_000,
+                        isFree = false,
+                        supportsStreaming = true,
+                        capabilities = "Next-gen Hydrogen generation high-speed reasoning",
+                        releasedAtEpoch = 1_765_500_000L
+                    ),
+                    AiModelCacheEntity(
+                        compositeId = "GEMINI_BYOK:gemini-4-neon",
+                        providerId = "GEMINI_BYOK",
+                        modelId = "gemini-4-neon",
+                        displayName = "Gemini 4 Neon",
+                        contextLength = 2_000_000,
+                        isFree = false,
+                        supportsStreaming = true,
+                        capabilities = "Next-gen Neon generation flagship reasoning",
+                        releasedAtEpoch = 1_765_000_000L
+                    ),
+                    AiModelCacheEntity(
+                        compositeId = "GEMINI_BYOK:gemini-4-carbon",
+                        providerId = "GEMINI_BYOK",
+                        modelId = "gemini-4-carbon",
+                        displayName = "Gemini 4 Carbon",
+                        contextLength = 2_000_000,
+                        isFree = false,
+                        supportsStreaming = true,
+                        capabilities = "Next-gen Carbon generation deep reasoning",
+                        releasedAtEpoch = 1_764_500_000L
+                    ),
+                    AiModelCacheEntity(
+                        compositeId = "GEMINI_BYOK:gemini-4-argon",
+                        providerId = "GEMINI_BYOK",
+                        modelId = "gemini-4-argon",
+                        displayName = "Gemini 4 Argon",
+                        contextLength = 2_000_000,
+                        isFree = false,
+                        supportsStreaming = true,
+                        capabilities = "Next-gen Argon generation balanced intelligence",
+                        releasedAtEpoch = 1_764_000_000L
+                    ),
+                    AiModelCacheEntity(
+                        compositeId = "GEMINI_BYOK:gemini-3.8-pro",
+                        providerId = "GEMINI_BYOK",
+                        modelId = "gemini-3.8-pro",
+                        displayName = "Gemini 3.8 Pro",
+                        contextLength = 2_000_000,
+                        isFree = false,
+                        supportsStreaming = true,
+                        capabilities = "Advanced Gemini 3.8 Pro reasoning & writing",
+                        releasedAtEpoch = 1_763_000_000L
+                    ),
+                    AiModelCacheEntity(
+                        compositeId = "GEMINI_BYOK:gemini-3.5-pro",
+                        providerId = "GEMINI_BYOK",
+                        modelId = "gemini-3.5-pro",
+                        displayName = "Gemini 3.5 Pro",
+                        contextLength = 2_000_000,
+                        isFree = false,
+                        supportsStreaming = true,
+                        capabilities = "Gemini 3.5 Pro high-context reasoning",
+                        releasedAtEpoch = 1_762_000_000L
+                    ),
+                    AiModelCacheEntity(
+                        compositeId = "GEMINI_BYOK:gemini-3.5-flash",
+                        providerId = "GEMINI_BYOK",
+                        modelId = "gemini-3.5-flash",
+                        displayName = "Gemini 3.5 Flash",
                         contextLength = 1_048_576,
                         isFree = true,
                         supportsStreaming = true,
-                        capabilities = "Ultra-low latency grammar & translation"
+                        capabilities = "Fast Gemini 3.5 Flash writing & translation",
+                        releasedAtEpoch = 1_761_500_000L
                     )
                 )
             )

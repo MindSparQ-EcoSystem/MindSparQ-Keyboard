@@ -325,7 +325,7 @@ fun AiAssistantScreen(
                                 Column {
                                     Text("High Thinking Mode", style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "Uses Gemini 2.5 Pro for deep reasoning",
+                                        "Uses latest Gemini Pro / Argon–Helium model for deep reasoning",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -613,6 +613,7 @@ fun AiProvidersScreen(
 
     var geminiKeyInput by remember { mutableStateOf("") }
     var showGeminiKey by remember { mutableStateOf(false) }
+    var showLegacyGemini by remember { mutableStateOf(false) }
 
     var openRouterKey by remember { mutableStateOf("") }
     var showOpenRouterKey by remember { mutableStateOf(false) }
@@ -627,21 +628,57 @@ fun AiProvidersScreen(
     var customModel by remember { mutableStateOf("gpt-4o-mini") }
     val hasAnyKey by viewModel.hasAnyUserApiKey.collectAsState()
 
-    val geminiByokModels = remember(cachedModels) {
-        val synced = cachedModels.filter { it.providerId == "GEMINI_BYOK" }
-        if (synced.isNotEmpty()) synced.map { it.modelId to it.displayName }
-        else listOf(
-            "gemini-2.5-flash" to "Gemini 2.5 Flash (Latest Fast)",
-            "gemini-2.5-pro" to "Gemini 2.5 Pro (Latest Pro)",
-            "gemini-2.5-flash-lite" to "Gemini 2.5 Flash-Lite",
-            "gemini-2.0-flash" to "Gemini 2.0 Flash"
-        )
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.syncModelsOnScreenOpen()
     }
 
-    val filteredOpenRouterModels = remember(cachedModels, modelSearch, freeOnly) {
-        cachedModels.filter { m ->
-            m.providerId == "OPENROUTER" &&
-                (!freeOnly || m.isFree) &&
+    val lastCatalogSyncText = remember(config.lastModelCatalogSyncAtMs) {
+        if (config.lastModelCatalogSyncAtMs <= 0L) {
+            "Pending first online sync"
+        } else {
+            val fmt = java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault())
+            fmt.format(java.util.Date(config.lastModelCatalogSyncAtMs))
+        }
+    }
+
+    val geminiCachedRaw = remember(cachedModels) {
+        cachedModels.filter { it.providerId == "GEMINI_BYOK" }
+    }
+    val hasLegacyGemini = remember(geminiCachedRaw) {
+        geminiCachedRaw.any { !com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.isGeminiModernOrNamed(it) }
+    }
+    val geminiByokModels = remember(geminiCachedRaw, showLegacyGemini) {
+        val ranked = com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.rankGeminiModels(
+            models = geminiCachedRaw,
+            includeLegacy = showLegacyGemini
+        )
+        if (ranked.isNotEmpty()) {
+            ranked
+        } else {
+            listOf(
+                com.mindsparq.keyboard.core.data.AiModelCacheEntity("GEMINI_BYOK:gemini-4-helium", "GEMINI_BYOK", "gemini-4-helium", "Gemini 4 Helium", 2_000_000, false, true, "Next-gen Helium"),
+                com.mindsparq.keyboard.core.data.AiModelCacheEntity("GEMINI_BYOK:gemini-4-hydrogen", "GEMINI_BYOK", "gemini-4-hydrogen", "Gemini 4 Hydrogen", 2_000_000, false, true, "Next-gen Hydrogen"),
+                com.mindsparq.keyboard.core.data.AiModelCacheEntity("GEMINI_BYOK:gemini-4-neon", "GEMINI_BYOK", "gemini-4-neon", "Gemini 4 Neon", 2_000_000, false, true, "Next-gen Neon"),
+                com.mindsparq.keyboard.core.data.AiModelCacheEntity("GEMINI_BYOK:gemini-4-carbon", "GEMINI_BYOK", "gemini-4-carbon", "Gemini 4 Carbon", 2_000_000, false, true, "Next-gen Carbon"),
+                com.mindsparq.keyboard.core.data.AiModelCacheEntity("GEMINI_BYOK:gemini-4-argon", "GEMINI_BYOK", "gemini-4-argon", "Gemini 4 Argon", 2_000_000, false, true, "Next-gen Argon"),
+                com.mindsparq.keyboard.core.data.AiModelCacheEntity("GEMINI_BYOK:gemini-3.8-pro", "GEMINI_BYOK", "gemini-3.8-pro", "Gemini 3.8 Pro", 2_000_000, false, true, "Gemini 3.8 Pro"),
+                com.mindsparq.keyboard.core.data.AiModelCacheEntity("GEMINI_BYOK:gemini-3.5-pro", "GEMINI_BYOK", "gemini-3.5-pro", "Gemini 3.5 Pro", 2_000_000, false, true, "Gemini 3.5 Pro"),
+                com.mindsparq.keyboard.core.data.AiModelCacheEntity("GEMINI_BYOK:gemini-3.5-flash", "GEMINI_BYOK", "gemini-3.5-flash", "Gemini 3.5 Flash", 1_048_576, true, true, "Gemini 3.5 Flash")
+            )
+        }
+    }
+
+    val openRouterRankedAll = remember(cachedModels) {
+        com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.rankOpenRouterModels(
+            cachedModels.filter { it.providerId == "OPENROUTER" }
+        )
+    }
+    val openRouterLatestThreshold = remember(openRouterRankedAll) {
+        com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.latestThresholdEpochSec(openRouterRankedAll)
+    }
+    val filteredOpenRouterModels = remember(openRouterRankedAll, modelSearch, freeOnly) {
+        openRouterRankedAll.filter { m ->
+            (!freeOnly || m.isFree) &&
                 (modelSearch.isBlank() || m.displayName.contains(modelSearch, ignoreCase = true) || m.modelId.contains(modelSearch, ignoreCase = true))
         }
     }
@@ -755,6 +792,11 @@ fun AiProvidersScreen(
                                 .fillMaxWidth()
                                 .testTag("gemini_key_input")
                         )
+                        Text(
+                            "Auto-syncs daily when online • Last sync: $lastCatalogSyncText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { viewModel.saveAndTestGeminiKey(geminiKeyInput) },
@@ -764,6 +806,13 @@ fun AiProvidersScreen(
                                 Text(" Save & Validate Key")
                             }
                             if (hasGeminiKey) {
+                                FilledTonalButton(
+                                    onClick = { viewModel.refreshGeminiModels() },
+                                    modifier = Modifier.testTag("sync_gemini_models_button")
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                    Text(" Sync")
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         geminiKeyInput = ""
@@ -776,14 +825,30 @@ fun AiProvidersScreen(
                             }
                         }
 
-                        Text("Latest Gemini BYOK Models", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Latest Gemini Models (3.5+ / Argon–Helium)", style = MaterialTheme.typography.labelLarge)
+                            if (hasLegacyGemini) {
+                                FilterChip(
+                                    selected = showLegacyGemini,
+                                    onClick = { showLegacyGemini = !showLegacyGemini },
+                                    label = { Text("Show <3.5") },
+                                    modifier = Modifier.testTag("gemini_toggle_legacy_chip")
+                                )
+                            }
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            geminiByokModels.take(10).forEach { (id, label) ->
-                                val selected = config.preferredAiProvider == "GEMINI_BYOK" && config.geminiByokModel == id
+                            geminiByokModels.take(30).forEach { model ->
+                                val selected = config.preferredAiProvider == "GEMINI_BYOK" && config.geminiByokModel == model.modelId
+                                val tokBadge = com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.formatContextTokens(model.contextLength)
+                                val baseLabel = if (model.displayName != model.modelId && model.displayName.length < 28) model.displayName else model.modelId
                                 FilterChip(
                                     selected = selected,
-                                    onClick = { viewModel.selectAiModel("GEMINI_BYOK", id) },
-                                    label = { Text(if (label != id && label.length < 28) "$label" else id) }
+                                    onClick = { viewModel.selectAiModel("GEMINI_BYOK", model.modelId) },
+                                    label = { Text("$baseLabel • $tokBadge") }
                                 )
                             }
                         }
@@ -879,8 +944,15 @@ fun AiProvidersScreen(
                             label = { Text("Free Models Only") },
                             modifier = Modifier.testTag("openrouter_free_only_chip")
                         )
-                        filteredOpenRouterModels.take(15).forEach { model ->
+                        Text(
+                            "Ranked: FREE first → LATEST releases → Highest token context down",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        filteredOpenRouterModels.take(40).forEach { model ->
                             val isSelected = config.openRouterModel == model.modelId && config.preferredAiProvider == "OPENROUTER"
+                            val isLatest = com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.isOpenRouterLatest(model, openRouterLatestThreshold)
+                            val tokBadge = com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.formatContextTokens(model.contextLength)
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -895,11 +967,18 @@ fun AiProvidersScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(model.displayName, fontWeight = FontWeight.SemiBold)
-                                        Text("${model.modelId} • ctx ${model.contextLength}", style = MaterialTheme.typography.bodySmall)
+                                        Text("${model.modelId} • $tokBadge", style = MaterialTheme.typography.bodySmall)
                                     }
-                                    if (model.isFree) {
-                                        Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                                            Text("FREE", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (isLatest) {
+                                            Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                                Text("LATEST", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            }
+                                        }
+                                        if (model.isFree) {
+                                            Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                                Text("FREE", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                            }
                                         }
                                     }
                                 }

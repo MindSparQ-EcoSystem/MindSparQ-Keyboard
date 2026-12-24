@@ -86,7 +86,8 @@ data class AiModelCacheEntity(
     val supportsStreaming: Boolean,
     val capabilities: String,
     val isAvailable: Boolean = true,
-    val refreshedAt: Long = System.currentTimeMillis()
+    val refreshedAt: Long = System.currentTimeMillis(),
+    val releasedAtEpoch: Long = 0L
 )
 
 @Entity(tableName = "ai_usage_records")

@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -32,8 +34,8 @@ class KeyboardSoundEngine(private val context: Context) {
     @Volatile
     private var isInitialized = false
 
-    private val loadedMap = mutableMapOf<String, Int>()
-    private val readySet = mutableSetOf<Int>()
+    private val loadedMap = ConcurrentHashMap<String, Int>()
+    private val readySet = Collections.synchronizedSet(mutableSetOf<Int>())
 
     private fun ensureLoaded() {
         if (isInitialized) return
@@ -53,7 +55,7 @@ class KeyboardSoundEngine(private val context: Context) {
 
                     pool.setOnLoadCompleteListener { _, sampleId, status ->
                         if (status == 0) {
-                            synchronized(readySet) { readySet.add(sampleId) }
+                            readySet.add(sampleId)
                         }
                     }
 
@@ -83,12 +85,16 @@ class KeyboardSoundEngine(private val context: Context) {
         volume: Float,
         isSpecialKey: Boolean = false
     ) {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audio != null && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
+            return
+        }
         ensureLoaded()
         val vol = volume.coerceIn(0.05f, 1.0f)
         val key = if (isSpecialKey) "${profile.id}_special" else "${profile.id}_normal"
         val sampleId = loadedMap[key]
         val pool = soundPool
-        val isReady = sampleId != null && synchronized(readySet) { readySet.contains(sampleId) }
+        val isReady = sampleId != null && readySet.contains(sampleId)
 
         if (pool != null && sampleId != null && isReady) {
             val pitchJitter = if (isSpecialKey) 0.94f else (0.98f + Random.nextFloat() * 0.05f)
@@ -98,12 +104,21 @@ class KeyboardSoundEngine(private val context: Context) {
         } else {
             // Immediate system fallback during first ~100ms while SoundPool finishes loading
             runCatching {
-                val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 audio?.playSoundEffect(
                     if (isSpecialKey) AudioManager.FX_KEYPRESS_SPACEBAR else AudioManager.FX_KEY_CLICK,
                     vol
                 )
             }
+        }
+    }
+
+    fun release() {
+        synchronized(this) {
+            runCatching { soundPool?.release() }
+            soundPool = null
+            loadedMap.clear()
+            readySet.clear()
+            isInitialized = false
         }
     }
 

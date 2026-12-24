@@ -111,4 +111,139 @@ class EnterpriseProductionAuditTest {
         assertTrue(runCatching { PrivacyGuard.validatePublicHttpsUrl("https://192.168.1.10/api") }.isFailure)
         assertEquals("https://api.openai.com/v1", PrivacyGuard.validatePublicHttpsUrl("https://api.openai.com/v1/"))
     }
+
+    @Test
+    fun geminiRankerPrioritizesModernAndNamedGenerationsOverLegacy() {
+        val ranker = com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker
+        fun gm(id: String, name: String = id, ctx: Int = 1_048_576) =
+            com.mindsparq.keyboard.core.data.AiModelCacheEntity(
+                compositeId = "GEMINI_BYOK:$id",
+                providerId = "GEMINI_BYOK",
+                modelId = id,
+                displayName = name,
+                contextLength = ctx,
+                isFree = id.contains("flash"),
+                supportsStreaming = true,
+                capabilities = ""
+            )
+
+        val mixed = listOf(
+            gm("gemini-2.0-flash", "Gemini 2.0 Flash", 1_048_576),
+            gm("gemini-2.5-pro", "Gemini 2.5 Pro", 1_048_576),
+            gm("gemini-3.5-flash", "Gemini 3.5 Flash", 1_048_576),
+            gm("gemini-3.8-pro", "Gemini 3.8 Pro", 2_000_000),
+            gm("gemini-4-argon", "Gemini 4 Argon", 2_000_000),
+            gm("gemini-4-carbon", "Gemini 4 Carbon", 2_000_000),
+            gm("gemini-4-neon", "Gemini 4 Neon", 2_000_000),
+            gm("gemini-4-hydrogen", "Gemini 4 Hydrogen", 2_000_000),
+            gm("gemini-4-helium", "Gemini 4 Helium", 2_000_000),
+            gm("gemini-6-pro", "Gemini 6 Pro", 2_000_000)
+        )
+
+        val modernOnly = ranker.rankGeminiModels(mixed, includeLegacy = false)
+        assertFalse(modernOnly.any { it.modelId == "gemini-2.0-flash" })
+        assertFalse(modernOnly.any { it.modelId == "gemini-2.5-pro" })
+        assertEquals("gemini-6-pro", modernOnly.first().modelId)
+        assertEquals("gemini-4-helium", modernOnly[1].modelId)
+        assertEquals("gemini-4-hydrogen", modernOnly[2].modelId)
+        assertEquals("gemini-4-neon", modernOnly[3].modelId)
+        assertEquals("gemini-4-carbon", modernOnly[4].modelId)
+        assertEquals("gemini-4-argon", modernOnly[5].modelId)
+        assertEquals("gemini-3.8-pro", modernOnly[6].modelId)
+        assertEquals("gemini-3.5-flash", modernOnly[7].modelId)
+
+        // Graceful fallback: if only legacy models exist, do not return an empty list
+        val legacyOnly = listOf(gm("gemini-2.5-pro"), gm("gemini-2.0-flash"))
+        assertEquals(2, ranker.rankGeminiModels(legacyOnly, includeLegacy = false).size)
+    }
+
+    @Test
+    fun openRouterRankerOrdersFreeThenLatestThenHighestContextTokens() {
+        val ranker = com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker
+        val nowSec = 1_800_000_000L
+        val recentSec = nowSec - (10L * 24L * 3600L)
+        val oldSec = nowSec - (300L * 24L * 3600L)
+
+        fun om(id: String, free: Boolean, ctx: Int, created: Long) =
+            com.mindsparq.keyboard.core.data.AiModelCacheEntity(
+                compositeId = "OPENROUTER:$id",
+                providerId = "OPENROUTER",
+                modelId = id,
+                displayName = id,
+                contextLength = ctx,
+                isFree = free,
+                supportsStreaming = true,
+                capabilities = "",
+                releasedAtEpoch = created
+            )
+
+        val raw = listOf(
+            om("paid/huge-new", false, 2_000_000, recentSec),
+            om("free/old-huge", true, 1_000_000, oldSec),
+            om("free/new-small", true, 32_000, recentSec),
+            om("free/new-huge", true, 1_000_000, recentSec),
+            om("free/new-mid", true, 256_000, recentSec),
+            om("free/new-base", true, 128_000, recentSec),
+            om("openrouter/free", true, 128_000, 0L)
+        )
+
+        val ranked = ranker.rankOpenRouterModels(raw, nowEpochSec = nowSec)
+        assertEquals(
+            listOf(
+                "free/new-huge",
+                "free/new-mid",
+                "free/new-base",
+                "free/new-small",
+                "free/old-huge",
+                "openrouter/free",
+                "paid/huge-new"
+            ),
+            ranked.map { it.modelId }
+        )
+
+        assertEquals("1M tok", ranker.formatContextTokens(1_000_000))
+        assertEquals("256K tok", ranker.formatContextTokens(256_000))
+        assertEquals("128K tok", ranker.formatContextTokens(128_000))
+        assertEquals("32K tok", ranker.formatContextTokens(32_000))
+
+        assertTrue(ranker.isModelSyncDue(0L, nowSec * 1000L))
+        assertFalse(ranker.isModelSyncDue((nowSec - 3600L) * 1000L, nowSec * 1000L))
+        assertTrue(ranker.isModelSyncDue((nowSec - 90_000L) * 1000L, nowSec * 1000L))
+    }
+
+    @Test
+    fun devanagariComposingTokensVoicePunctuationAndLocaleSafeMathWork() {
+        // Nepali matras, halanta, chandrabindu, and conjuncts stay inside composing word
+        assertTrue(com.mindsparq.keyboard.ime.isComposingWordToken("क"))
+        assertTrue(com.mindsparq.keyboard.ime.isComposingWordToken("ा"))
+        assertTrue(com.mindsparq.keyboard.ime.isComposingWordToken("्"))
+        assertTrue(com.mindsparq.keyboard.ime.isComposingWordToken("ँ"))
+        assertTrue(com.mindsparq.keyboard.ime.isComposingWordToken("क्ष"))
+        assertTrue(com.mindsparq.keyboard.ime.isComposingWordToken("त्र"))
+        assertTrue(com.mindsparq.keyboard.ime.isComposingWordToken("ज्ञ"))
+        assertTrue(com.mindsparq.keyboard.ime.isComposingWordToken("a"))
+        assertFalse(com.mindsparq.keyboard.ime.isComposingWordToken(" "))
+        assertFalse(com.mindsparq.keyboard.ime.isComposingWordToken("."))
+        assertFalse(com.mindsparq.keyboard.ime.isComposingWordToken("1"))
+        assertFalse(com.mindsparq.keyboard.ime.isComposingWordToken("@"))
+        assertFalse(com.mindsparq.keyboard.ime.isComposingWordToken(""))
+
+        // Voice full stop adapts cleanly to English vs Nepali/Hindi
+        val voice = com.mindsparq.keyboard.engine.voice.VoiceInputController
+        assertEquals(". ", voice.fullStopForContext("en-US", "en", "hello"))
+        assertEquals(". ", voice.fullStopForContext("auto", "en", "hello world"))
+        assertEquals("। ", voice.fullStopForContext("ne-NP", "en", "namaste"))
+        assertEquals("। ", voice.fullStopForContext("hi-IN", "en", ""))
+        assertEquals("। ", voice.fullStopForContext("auto", "ne_dev", ""))
+        assertEquals("। ", voice.fullStopForContext("auto", "en", "नमस्ते साथी"))
+
+        // QuickMath always formats decimal with '.' regardless of device locale
+        val prevLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.GERMAN)
+            assertEquals("12.5", com.mindsparq.keyboard.ime.QuickMathEvaluator.tryEvaluate("25 / 2 ="))
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
+        }
+    }
 }

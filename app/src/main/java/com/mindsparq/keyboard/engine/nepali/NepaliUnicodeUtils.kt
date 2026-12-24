@@ -46,7 +46,9 @@ object NepaliUnicodeUtils {
     fun lastGraphemeClusterLength(text: CharSequence): Int {
         if (text.isEmpty()) return 0
         val str = text.toString()
-        val iterator = BreakIterator.getCharacterInstance(Locale("ne", "NP"))
+        val iterator = BreakIterator.getCharacterInstance(
+            Locale.Builder().setLanguage("ne").setRegion("NP").build()
+        )
         iterator.setText(str)
         val end = iterator.last()
         var start = iterator.previous()

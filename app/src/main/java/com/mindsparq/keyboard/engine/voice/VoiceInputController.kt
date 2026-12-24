@@ -354,6 +354,24 @@ class VoiceInputController(private val context: Context) {
             }
         }
 
+        fun fullStopForContext(
+            voiceLanguageTag: String,
+            activeLanguageCode: String,
+            lastTranscript: String = ""
+        ): String {
+            val tag = voiceLanguageTag.lowercase(Locale.US)
+            val active = activeLanguageCode.lowercase(Locale.US)
+            val useDanda = when {
+                tag.startsWith("ne") || tag.startsWith("hi") -> true
+                tag == VoiceUiState.AUTO_LANGUAGE_TAG -> {
+                    DEVANAGARI_RANGE_REGEX.containsMatchIn(lastTranscript) ||
+                        active.startsWith("ne") || active.startsWith("hi")
+                }
+                else -> false
+            }
+            return if (useDanda) "। " else ". "
+        }
+
         fun applyBasicPunctuation(text: String): String {
             val trimmed = text.trim()
             if (trimmed.isEmpty()) return ""

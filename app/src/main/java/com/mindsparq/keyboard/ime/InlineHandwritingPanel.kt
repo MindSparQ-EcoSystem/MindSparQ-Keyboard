@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
@@ -109,9 +110,9 @@ internal fun InlineHandwritingPanel(
     }
     var selectedColorIdx by remember { mutableIntStateOf(0) }
     val activeInkColor = penColors.getOrElse(selectedColorIdx) { palette.accent }
-    var selectedColorArgb by remember { mutableLongStateOf(0xFF0B7A75L) }
+    var selectedColorArgb by remember { mutableLongStateOf(activeInkColor.toArgb().toLong()) }
     LaunchedEffect(activeInkColor) {
-        selectedColorArgb = activeInkColor.value.toLong()
+        selectedColorArgb = activeInkColor.toArgb().toLong()
     }
 
     val penStyle = remember(config.handwritingPenStyle) {
@@ -499,7 +500,7 @@ internal fun InlineHandwritingPanel(
                     }
 
                     strokes.forEach { st ->
-                        val stColor = Color(st.colorArgb.toULong())
+                        val stColor = Color(st.colorArgb.toInt())
                         drawStyledStroke(st.points, stColor, st.baseWidthDp, st.penStyle)
                     }
                     if (currentPoints.isNotEmpty()) {

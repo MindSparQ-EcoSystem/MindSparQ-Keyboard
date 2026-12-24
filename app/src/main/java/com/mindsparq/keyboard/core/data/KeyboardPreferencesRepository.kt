@@ -207,9 +207,10 @@ data class KeyboardConfigState(
     val clipboardAutoCapture: Boolean = true,
     val clipboardRetentionHours: Int = 72,
     val preferredAiProvider: String = "GEMINI_BYOK",
-    val preferredGeminiModel: String = "gemini-2.5-flash",
-    val geminiByokModel: String = "gemini-2.5-flash",
+    val preferredGeminiModel: String = "gemini-3.5-pro",
+    val geminiByokModel: String = "gemini-3.5-pro",
     val openRouterModel: String = "openrouter/free",
+    val lastModelCatalogSyncAtMs: Long = 0L,
     val highThinkingEnabled: Boolean = false,
     val voiceLanguageTag: String = "auto",
     val preferOfflineVoice: Boolean = false,
@@ -335,6 +336,7 @@ class KeyboardPreferencesRepository(private val context: Context) {
         val PREFERRED_GEMINI_MODEL = stringPreferencesKey("preferred_gemini_model")
         val GEMINI_BYOK_MODEL = stringPreferencesKey("gemini_byok_model")
         val OPENROUTER_MODEL = stringPreferencesKey("openrouter_model")
+        val LAST_MODEL_CATALOG_SYNC_AT_MS = longPreferencesKey("last_model_catalog_sync_at_ms")
         val HIGH_THINKING_ENABLED = booleanPreferencesKey("high_thinking_enabled")
         val VOICE_LANG_TAG = stringPreferencesKey("voice_lang_tag")
         val PREFER_OFFLINE_VOICE = booleanPreferencesKey("prefer_offline_voice")
@@ -436,9 +438,10 @@ class KeyboardPreferencesRepository(private val context: Context) {
         clipboardRetentionHours = prefs[Keys.CLIPBOARD_RETENTION_HOURS] ?: 72,
         preferredAiProvider = prefs[Keys.PREFERRED_AI_PROVIDER]
             ?.takeUnless { it == "GEMINI_AI_LOGIC" } ?: "GEMINI_BYOK",
-        preferredGeminiModel = prefs[Keys.PREFERRED_GEMINI_MODEL] ?: "gemini-2.5-flash",
-        geminiByokModel = prefs[Keys.GEMINI_BYOK_MODEL] ?: "gemini-2.5-flash",
+        preferredGeminiModel = prefs[Keys.PREFERRED_GEMINI_MODEL] ?: "gemini-3.5-pro",
+        geminiByokModel = prefs[Keys.GEMINI_BYOK_MODEL] ?: "gemini-3.5-pro",
         openRouterModel = prefs[Keys.OPENROUTER_MODEL] ?: "openrouter/free",
+        lastModelCatalogSyncAtMs = prefs[Keys.LAST_MODEL_CATALOG_SYNC_AT_MS] ?: 0L,
         highThinkingEnabled = prefs[Keys.HIGH_THINKING_ENABLED] ?: false,
         voiceLanguageTag = prefs[Keys.VOICE_LANG_TAG] ?: "auto",
         preferOfflineVoice = prefs[Keys.PREFER_OFFLINE_VOICE] ?: false,
@@ -539,6 +542,7 @@ class KeyboardPreferencesRepository(private val context: Context) {
             prefs[Keys.PREFERRED_GEMINI_MODEL] = next.preferredGeminiModel
             prefs[Keys.GEMINI_BYOK_MODEL] = next.geminiByokModel
             prefs[Keys.OPENROUTER_MODEL] = next.openRouterModel
+            prefs[Keys.LAST_MODEL_CATALOG_SYNC_AT_MS] = next.lastModelCatalogSyncAtMs
             prefs[Keys.HIGH_THINKING_ENABLED] = next.highThinkingEnabled
             prefs[Keys.VOICE_LANG_TAG] = next.voiceLanguageTag
             prefs[Keys.PREFER_OFFLINE_VOICE] = next.preferOfflineVoice
@@ -571,6 +575,7 @@ class KeyboardPreferencesRepository(private val context: Context) {
                 preferredGeminiModel = current.preferredGeminiModel,
                 geminiByokModel = current.geminiByokModel,
                 openRouterModel = current.openRouterModel,
+                lastModelCatalogSyncAtMs = current.lastModelCatalogSyncAtMs,
                 autoUpdateCheckEnabled = current.autoUpdateCheckEnabled,
                 lastUpdateCheckAtMs = current.lastUpdateCheckAtMs,
                 lastUpdateStatus = current.lastUpdateStatus,

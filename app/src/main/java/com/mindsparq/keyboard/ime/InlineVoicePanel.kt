@@ -139,7 +139,13 @@ internal fun InlineVoicePanel(
                                         VoiceCommand.DeleteLastSentence -> bridge.deleteLastSentence()
                                         VoiceCommand.NewParagraph -> bridge.commitText("\n\n")
                                         VoiceCommand.AddComma -> bridge.commitText(", ")
-                                        VoiceCommand.AddFullStop -> bridge.commitText("। ")
+                                        VoiceCommand.AddFullStop -> bridge.commitText(
+                                            VoiceInputController.fullStopForContext(
+                                                voiceLanguageTag = config.voiceLanguageTag,
+                                                activeLanguageCode = config.activeLanguage.code,
+                                                lastTranscript = voiceState.finalText
+                                            )
+                                        )
                                         VoiceCommand.MakeProfessional, VoiceCommand.TranslateToEnglish -> onSwitchToAi()
                                     }
                                 }

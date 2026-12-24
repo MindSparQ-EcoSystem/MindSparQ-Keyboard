@@ -624,6 +624,7 @@ class AppUpdateCheckWorker(
         return runCatching {
             val container = AppContainer.get(applicationContext)
             container.updateCoordinator.checkIfDueOnLaunchOrWorker()
+            runCatching { container.aiGateway.syncAllCatalogsIfDue(container.preferences, force = false) }
             Result.success()
         }.getOrElse {
             Result.retry()

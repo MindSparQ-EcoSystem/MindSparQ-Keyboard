@@ -54,77 +54,95 @@ class GeminiByokClient {
             }
             val start = System.currentTimeMillis()
             try {
-                val req = Request.Builder()
-                    .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=50")
-                    .get()
-                    .header("Accept", "application/json")
-                    .header("x-goog-api-key", trimmed)
-                    .build()
+                val parsed = mutableListOf<AiModelCacheEntity>()
+                val seenIds = mutableSetOf<String>()
+                var pageToken = ""
+                var pageCount = 0
 
-                client.newCall(req).execute().use { resp ->
-                    val elapsed = System.currentTimeMillis() - start
-                    val body = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        val rawErr = runCatching {
-                            JSONObject(body).optJSONObject("error")?.optString("message")
-                        }.getOrNull().orEmpty().ifBlank { body.take(180) }
-                        val safeErr = PrivacyGuard.redactSecrets(rawErr)
-                        return@withContext GeminiKeyValidationResult(
-                            ok = false,
-                            message = "Invalid key or error (HTTP ${resp.code}): $safeErr",
-                            latencyMs = elapsed
-                        )
+                while (pageCount < 10) {
+                    val url = buildString {
+                        append("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+                        if (pageToken.isNotBlank()) {
+                            append("&pageToken=")
+                            append(java.net.URLEncoder.encode(pageToken, Charsets.UTF_8.name()))
+                        }
                     }
+                    val req = Request.Builder()
+                        .url(url)
+                        .get()
+                        .header("Accept", "application/json")
+                        .header("x-goog-api-key", trimmed)
+                        .build()
 
-                    val json = JSONObject(body)
-                    val arr = json.optJSONArray("models") ?: JSONArray()
-                    val parsed = mutableListOf<AiModelCacheEntity>()
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val fullName = obj.optString("name") // e.g. "models/gemini-2.5-flash"
-                        val modelId = fullName.removePrefix("models/").trim()
-                        if (modelId.isBlank() || !modelId.contains("gemini", ignoreCase = true)) continue
-                        val methods = obj.optJSONArray("supportedGenerationMethods")
-                        var supportsGenerate = false
-                        if (methods != null) {
-                            for (m in 0 until methods.length()) {
-                                if (methods.optString(m) == "generateContent") {
-                                    supportsGenerate = true
-                                    break
+                    val nextToken = client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            val elapsed = System.currentTimeMillis() - start
+                            val rawErr = runCatching {
+                                JSONObject(body).optJSONObject("error")?.optString("message")
+                            }.getOrNull().orEmpty().ifBlank { body.take(180) }
+                            val safeErr = PrivacyGuard.redactSecrets(rawErr)
+                            return@withContext GeminiKeyValidationResult(
+                                ok = false,
+                                message = "Invalid key or error (HTTP ${resp.code}): $safeErr",
+                                latencyMs = elapsed
+                            )
+                        }
+
+                        val json = JSONObject(body)
+                        val arr = json.optJSONArray("models") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val fullName = obj.optString("name") // e.g. "models/gemini-3.5-pro"
+                            val modelId = fullName.removePrefix("models/").trim()
+                            if (modelId.isBlank() || !seenIds.add(modelId)) continue
+                            if (!AiModelCatalogRanker.isSupportedGeminiGenerationModel(modelId)) continue
+                            val methods = obj.optJSONArray("supportedGenerationMethods")
+                            var supportsGenerate = false
+                            if (methods != null) {
+                                for (m in 0 until methods.length()) {
+                                    if (methods.optString(m) == "generateContent") {
+                                        supportsGenerate = true
+                                        break
+                                    }
                                 }
                             }
-                        }
-                        if (!supportsGenerate) continue
-                        val displayName = obj.optString("displayName", modelId)
-                        val inputLimit = obj.optInt("inputTokenLimit", 1_048_576)
-                        val description = obj.optString("description", "Gemini REST model")
-                        parsed.add(
-                            AiModelCacheEntity(
-                                compositeId = "GEMINI_BYOK:$modelId",
-                                providerId = "GEMINI_BYOK",
-                                modelId = modelId,
-                                displayName = displayName,
-                                contextLength = inputLimit,
-                                isFree = modelId.contains("flash", ignoreCase = true),
-                                supportsStreaming = true,
-                                capabilities = description.take(90)
+                            if (!supportsGenerate) continue
+                            val displayName = obj.optString("displayName", modelId)
+                            val inputLimit = obj.optInt("inputTokenLimit", 1_048_576)
+                            val description = obj.optString("description", "Gemini REST model")
+                            val lowerId = modelId.lowercase()
+                            val isFreeTierHint = lowerId.contains("flash") || lowerId.contains("lite")
+                            parsed.add(
+                                AiModelCacheEntity(
+                                    compositeId = "GEMINI_BYOK:$modelId",
+                                    providerId = "GEMINI_BYOK",
+                                    modelId = modelId,
+                                    displayName = displayName,
+                                    contextLength = inputLimit,
+                                    isFree = isFreeTierHint,
+                                    supportsStreaming = true,
+                                    capabilities = description.take(90)
+                                )
                             )
-                        )
+                        }
+                        json.optString("nextPageToken", "")
                     }
-
-                    val sorted = parsed.sortedWith(
-                        compareByDescending<AiModelCacheEntity> {
-                            it.modelId.contains("3") || it.modelId.contains("2.5") || it.modelId.contains("latest")
-                        }.thenByDescending { it.modelId }
-                    )
-
-                    GeminiKeyValidationResult(
-                        ok = true,
-                        message = "Gemini API Key verified in ${elapsed}ms • ${sorted.size} live models synced.",
-                        models = sorted,
-                        latencyMs = elapsed
-                    )
+                    pageCount++
+                    if (nextToken.isBlank()) break
+                    pageToken = nextToken
                 }
+
+                val elapsed = System.currentTimeMillis() - start
+                val sortedAll = AiModelCatalogRanker.rankGeminiModels(parsed, includeLegacy = true)
+                val modernCount = sortedAll.count { AiModelCatalogRanker.isGeminiModernOrNamed(it) }
+
+                GeminiKeyValidationResult(
+                    ok = true,
+                    message = "Gemini API Key verified in ${elapsed}ms • ${sortedAll.size} live models synced ($modernCount modern 3.5+/named).",
+                    models = sortedAll,
+                    latencyMs = elapsed
+                )
             } catch (e: Exception) {
                 GeminiKeyValidationResult(
                     ok = false,

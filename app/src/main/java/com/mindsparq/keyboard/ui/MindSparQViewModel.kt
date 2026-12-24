@@ -143,18 +143,25 @@ class MindSparQViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
             }
+            runCatching {
+                container.aiGateway.syncAllCatalogsIfDue(container.preferences, force = false)
+            }
         }
-        // Reactively check for updates as soon as the device comes online
+        // Reactively check for updates & daily AI model updates as soon as the device comes online
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             container.updateCoordinator.observeOnlineEvents().collectLatest { isOnline ->
                 if (!isOnline) return@collectLatest
                 runCatching {
                     val cfg = container.preferences.configFlow.first()
-                    if (!cfg.autoUpdateCheckEnabled) return@collectLatest
-                    val outcome = container.updateCoordinator.checkOnBecameOnline()
-                    if (outcome.updateAvailable) {
-                        maybeShowUpdatePrompt(outcome.availableVersionName, outcome.availableVersionCode)
+                    if (cfg.autoUpdateCheckEnabled) {
+                        val outcome = container.updateCoordinator.checkOnBecameOnline()
+                        if (outcome.updateAvailable) {
+                            maybeShowUpdatePrompt(outcome.availableVersionName, outcome.availableVersionCode)
+                        }
                     }
+                }
+                runCatching {
+                    container.aiGateway.syncAllCatalogsIfDue(container.preferences, force = false)
                 }
             }
         }
@@ -402,20 +409,58 @@ class MindSparQViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveAndTestGeminiKey(apiKey: String) {
         viewModelScope.launch {
             _isBusyCatalog.value = true
-            _validationMessage.value = "Validating Gemini API key & syncing latest models..."
+            _validationMessage.value = "Validating Gemini API key & syncing latest 3.5+/named models..."
             val res = container.aiGateway.saveAndValidateGeminiByokKey(apiKey)
             refreshApiKeyStates()
             if (res.ok) {
-                val topModel = res.models.firstOrNull()?.modelId ?: config.value.geminiByokModel
+                val rankedModern = com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.rankGeminiModels(
+                    res.models,
+                    includeLegacy = false
+                )
+                val topModel = rankedModern.firstOrNull()?.modelId
+                    ?: res.models.firstOrNull()?.modelId
+                    ?: config.value.geminiByokModel
                 container.preferences.update {
                     it.copy(
                         preferredAiProvider = "GEMINI_BYOK",
-                        geminiByokModel = topModel
+                        geminiByokModel = topModel,
+                        preferredGeminiModel = topModel,
+                        lastModelCatalogSyncAtMs = System.currentTimeMillis()
                     )
                 }
             }
             _validationMessage.value = (if (res.ok) "PASS: " else "FAIL: ") + res.message
             _isBusyCatalog.value = false
+        }
+    }
+
+    fun refreshGeminiModels() {
+        viewModelScope.launch {
+            _isBusyCatalog.value = true
+            _validationMessage.value = "Syncing latest Gemini models (3.5+, 3.8, 4, 6, Argon/Carbon/Neon/Hydrogen/Helium)..."
+            val res = container.aiGateway.refreshGeminiModels()
+            _validationMessage.value = res.fold(
+                onSuccess = { count ->
+                    viewModelScope.launch {
+                        container.preferences.update { it.copy(lastModelCatalogSyncAtMs = System.currentTimeMillis()) }
+                    }
+                    "Synced $count live Gemini models (ranked latest & highest-token first)."
+                },
+                onFailure = { err -> "Gemini sync failed: ${err.localizedMessage}" }
+            )
+            _isBusyCatalog.value = false
+        }
+    }
+
+    fun syncModelsOnScreenOpen() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val openRouterCount = runCatching {
+                container.database.aiRegistryDao().getModelsForProviderOnce("OPENROUTER").size
+            }.getOrDefault(0)
+            val forceRefresh = openRouterCount <= 1
+            runCatching {
+                container.aiGateway.syncAllCatalogsIfDue(container.preferences, force = forceRefresh)
+            }
         }
     }
 
@@ -428,10 +473,29 @@ class MindSparQViewModel(application: Application) : AndroidViewModel(applicatio
     fun refreshOpenRouterModels() {
         viewModelScope.launch {
             _isBusyCatalog.value = true
-            _validationMessage.value = "Fetching live catalogue from openrouter.ai/api/v1/models..."
+            _validationMessage.value = "Fetching live catalogue from openrouter.ai/api/v1/models (FREE + LATEST + highest tokens first)..."
             val res = container.aiGateway.refreshOpenRouterCatalogue()
             _validationMessage.value = res.fold(
-                onSuccess = { count -> "Synced $count models from OpenRouter catalogue." },
+                onSuccess = { count ->
+                    val now = System.currentTimeMillis()
+                    val topModel = runCatching {
+                        val cached = container.database.aiRegistryDao().getModelsForProviderOnce("OPENROUTER")
+                        com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.rankOpenRouterModels(cached).firstOrNull()?.modelId
+                    }.getOrNull()
+                    viewModelScope.launch {
+                        container.preferences.update { cur ->
+                            cur.copy(
+                                lastModelCatalogSyncAtMs = now,
+                                openRouterModel = if (topModel != null && (cur.openRouterModel.isBlank() || cur.openRouterModel == "openrouter/free")) {
+                                    topModel
+                                } else {
+                                    cur.openRouterModel
+                                }
+                            )
+                        }
+                    }
+                    "Synced $count OpenRouter models (Free • Latest • Highest-token first)."
+                },
                 onFailure = { err -> "Failed to fetch models: ${err.localizedMessage}" }
             )
             _isBusyCatalog.value = false
@@ -441,12 +505,24 @@ class MindSparQViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveAndTestOpenRouterKey(apiKey: String, baseUrl: String) {
         viewModelScope.launch {
             _isBusyCatalog.value = true
+            _validationMessage.value = "Validating OpenRouter key & syncing latest models..."
             val res = container.aiGateway.saveAndValidateOpenRouterKey(apiKey, baseUrl)
             refreshApiKeyStates()
             if (res.ok) {
-                container.preferences.update { it.copy(preferredAiProvider = "OPENROUTER") }
+                val topModel = runCatching {
+                    val cached = container.database.aiRegistryDao().getModelsForProviderOnce("OPENROUTER")
+                    com.mindsparq.keyboard.engine.ai.AiModelCatalogRanker.rankOpenRouterModels(cached).firstOrNull()?.modelId
+                }.getOrNull()
+                container.preferences.update { cur ->
+                    cur.copy(
+                        preferredAiProvider = "OPENROUTER",
+                        openRouterModel = topModel ?: cur.openRouterModel,
+                        lastModelCatalogSyncAtMs = System.currentTimeMillis()
+                    )
+                }
             }
-            _validationMessage.value = (if (res.ok) "PASS: " else "FAIL: ") + res.message
+            val syncSuffix = if (res.ok) " • Live OpenRouter catalog updated (Free • Latest • Max tokens first)." else ""
+            _validationMessage.value = (if (res.ok) "PASS: " else "FAIL: ") + res.message + syncSuffix
             _isBusyCatalog.value = false
         }
     }

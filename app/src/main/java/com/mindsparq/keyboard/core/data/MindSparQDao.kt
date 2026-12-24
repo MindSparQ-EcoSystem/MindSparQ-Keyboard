@@ -114,10 +114,13 @@ interface AiRegistryDao {
     @Query("DELETE FROM ai_providers WHERE providerId = :id")
     suspend fun deleteProvider(id: String)
 
-    @Query("SELECT * FROM ai_models_cache WHERE providerId = :providerId ORDER BY isFree DESC, displayName ASC")
+    @Query("SELECT * FROM ai_models_cache WHERE providerId = :providerId ORDER BY isFree DESC, contextLength DESC, releasedAtEpoch DESC, displayName ASC")
     fun observeModelsForProvider(providerId: String): Flow<List<AiModelCacheEntity>>
 
-    @Query("SELECT * FROM ai_models_cache ORDER BY providerId ASC, isFree DESC, displayName ASC")
+    @Query("SELECT * FROM ai_models_cache WHERE providerId = :providerId ORDER BY isFree DESC, contextLength DESC, releasedAtEpoch DESC, displayName ASC")
+    suspend fun getModelsForProviderOnce(providerId: String): List<AiModelCacheEntity>
+
+    @Query("SELECT * FROM ai_models_cache ORDER BY providerId ASC, isFree DESC, contextLength DESC, releasedAtEpoch DESC, displayName ASC")
     fun observeAllModels(): Flow<List<AiModelCacheEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

@@ -384,6 +384,7 @@ internal fun InlineTranslatePanel(
     config: KeyboardConfigState,
     palette: KeyboardPalette,
     bridge: KeyboardActionBridge,
+    isSensitiveField: Boolean,
     isInSystemIme: Boolean,
     onGrantConsent: () -> Unit,
     onOpenSettingsApp: (String) -> Unit,
@@ -416,6 +417,11 @@ internal fun InlineTranslatePanel(
                     )
                 }
             }
+        }
+
+        if (isSensitiveField) {
+            Text("Disabled on password/sensitive fields for privacy.", fontSize = 13.sp, color = palette.keySubText)
+            return
         }
 
         if (!hasUserApiKey) {

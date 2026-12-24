@@ -81,6 +81,7 @@ class OpenRouterClient {
                         val isFree = id.endsWith(":free") || id == "openrouter/free" || (promptPrice == 0.0 && compPrice == 0.0)
                         val arch = obj.optJSONObject("architecture")
                         val modality = arch?.optString("modality", "text->text").orEmpty()
+                        val createdSec = obj.optLong("created", 0L).coerceAtLeast(0L)
                         models.add(
                             AiModelCacheEntity(
                                 compositeId = "OPENROUTER:$id",
@@ -90,11 +91,12 @@ class OpenRouterClient {
                                 contextLength = contextLen,
                                 isFree = isFree,
                                 supportsStreaming = true,
-                                capabilities = modality.ifBlank { "text->text" }
+                                capabilities = modality.ifBlank { "text->text" },
+                                releasedAtEpoch = createdSec
                             )
                         )
                     }
-                    models
+                    AiModelCatalogRanker.rankOpenRouterModels(models)
                 }
             }
         }

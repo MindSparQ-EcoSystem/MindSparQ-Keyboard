@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- MindSparQ monochrome adaptive icon (Android 13+ Material You themed icons) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M28,42c0,-4.42 3.58,-8 8,-8h36c4.42,0 8,3.58 8,8v26c0,4.42 -3.58,8 -8,8H36c-4.42,0 -8,-3.58 -8,-8V42zM36,40c-1.1,0 -2,0.9 -2,2v26c0,1.1 0.9,2 2,2h36c1.1,0 2,-0.9 2,-2V42c0,-1.1 -0.9,-2 -2,-2H36z" />
+    <!-- Top keycaps row -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M39,45h6v6h-6zM48,45h6v6h-6zM57,45h6v6h-6zM66,45h3v6h-3z" />
+    <!-- Middle keycaps row -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M39,54h5v5h-5zM47,54h5v5h-5zM55,54h5v5h-5zM63,54h6v5h-6z" />
+    <!-- Spacebar -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M41,62h26v4H41z" />
+    <!-- Spark / lightning accent above keyboard -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M56,22l-8,11h6l-2,8l8,-11h-6z" />
+</vector>

@@ -5,8 +5,10 @@ import com.mindsparq.keyboard.core.data.AiModelCacheEntity
 import com.mindsparq.keyboard.core.data.AiProviderConfigEntity
 import com.mindsparq.keyboard.core.data.AiRegistryDao
 import com.mindsparq.keyboard.core.data.AiUsageRecordEntity
+import com.mindsparq.keyboard.core.data.KeyboardPreferencesRepository
 import com.mindsparq.keyboard.core.security.KeystoreCryptoManager
 import com.mindsparq.keyboard.core.security.PrivacyGuard
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
@@ -262,17 +264,27 @@ class AiGateway(
         }
     }
 
-    fun runWritingAction(
+    suspend fun runWritingAction(
         inputText: String,
         action: WritingAction,
         tone: TonePreset = TonePreset.PROFESSIONAL,
         providerId: String = "GEMINI_BYOK",
-        preferredGeminiModel: String = "gemini-2.5-flash",
-        geminiByokModel: String = "gemini-2.5-flash",
+        preferredGeminiModel: String = "gemini-3.5-pro",
+        geminiByokModel: String = "gemini-3.5-pro",
         openRouterModel: String = "openrouter/free",
         highThinking: Boolean = false
     ): Flow<AiStreamEvent> {
         val useHighThinking = highThinking || action == WritingAction.DEEP_REASONING
+        val highThinkingModel = if (useHighThinking && providerId != "OPENROUTER") {
+            val cached = runCatching { aiDao.getModelsForProviderOnce("GEMINI_BYOK") }.getOrDefault(emptyList())
+            val ranked = AiModelCatalogRanker.rankGeminiModels(cached, includeLegacy = false)
+            ranked.firstOrNull { m ->
+                val l = m.modelId.lowercase()
+                l.contains("pro") || AiModelCatalogRanker.hasNamedGenerationFamily(m.modelId, m.displayName)
+            }?.modelId ?: ranked.firstOrNull()?.modelId ?: geminiByokModel
+        } else {
+            geminiByokModel
+        }
         val prompt = buildString {
             append("Task: ${action.instruction}\n")
             append("Target tone: ${tone.label}\n")
@@ -282,8 +294,8 @@ class AiGateway(
         return streamPrompt(
             prompt = prompt,
             providerId = providerId,
-            preferredGeminiModel = if (useHighThinking) "gemini-2.5-pro" else preferredGeminiModel,
-            geminiByokModel = if (useHighThinking) "gemini-2.5-pro" else geminiByokModel,
+            preferredGeminiModel = highThinkingModel.ifBlank { preferredGeminiModel },
+            geminiByokModel = highThinkingModel,
             openRouterModel = openRouterModel,
             highThinking = useHighThinking,
             taskType = action.name
@@ -304,7 +316,10 @@ class AiGateway(
         }
         val provider = aiDao.getProvider("GEMINI_BYOK")
         if (provider != null) {
-            val topModel = res.models.firstOrNull()?.modelId ?: provider.selectedModelId
+            val rankedModern = AiModelCatalogRanker.rankGeminiModels(res.models, includeLegacy = false)
+            val topModel = rankedModern.firstOrNull()?.modelId
+                ?: res.models.firstOrNull()?.modelId
+                ?: provider.selectedModelId
             aiDao.upsertProvider(
                 provider.copy(
                     selectedModelId = topModel,
@@ -314,6 +329,37 @@ class AiGateway(
             )
         }
         return res
+    }
+
+    suspend fun refreshGeminiModels(): Result<Int> {
+        val key = cryptoManager.getSecret("gemini_byok_key")
+        if (key.isBlank()) {
+            return Result.failure(IllegalStateException("Save your Gemini API key first to sync live models."))
+        }
+        val res = geminiByokClient.validateAndFetchModels(key)
+        return if (res.ok) {
+            if (res.models.isNotEmpty()) {
+                aiDao.clearModelsForProvider("GEMINI_BYOK")
+                aiDao.upsertModels(res.models)
+            }
+            val provider = aiDao.getProvider("GEMINI_BYOK")
+            if (provider != null) {
+                val rankedModern = AiModelCatalogRanker.rankGeminiModels(res.models, includeLegacy = false)
+                val topModel = rankedModern.firstOrNull()?.modelId
+                    ?: res.models.firstOrNull()?.modelId
+                    ?: provider.selectedModelId
+                aiDao.upsertProvider(
+                    provider.copy(
+                        selectedModelId = topModel,
+                        lastStatus = res.message,
+                        lastCheckedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            Result.success(res.models.size)
+        } else {
+            Result.failure(IllegalStateException(res.message))
+        }
     }
 
     fun clearGeminiByokKey() {
@@ -373,7 +419,46 @@ class AiGateway(
                 )
             )
         }
+        // Automatically refresh live OpenRouter models right after saving & validating key
+        if (res.ok) {
+            runCatching { refreshOpenRouterCatalogue() }
+        }
         return res
+    }
+
+    /**
+     * Automatically syncs OpenRouter (and Gemini if a BYOK key is saved) once every 24h
+     * when online, ensuring Free + Latest + Highest-Token models stay fresh daily.
+     */
+    suspend fun syncAllCatalogsIfDue(
+        preferences: KeyboardPreferencesRepository,
+        force: Boolean = false
+    ): Boolean {
+        val cfg = preferences.configFlow.first()
+        val now = System.currentTimeMillis()
+        if (!force && !AiModelCatalogRanker.isModelSyncDue(cfg.lastModelCatalogSyncAtMs, now)) {
+            return false
+        }
+        var anySucceeded = false
+        val openRouterRes = refreshOpenRouterCatalogue()
+        if (openRouterRes.isSuccess) {
+            anySucceeded = true
+            val cached = aiDao.getModelsForProviderOnce("OPENROUTER")
+            val topOpenRouter = AiModelCatalogRanker.rankOpenRouterModels(cached).firstOrNull()
+            if (topOpenRouter != null && (cfg.openRouterModel.isBlank() || cfg.openRouterModel == "openrouter/free")) {
+                preferences.update { it.copy(openRouterModel = topOpenRouter.modelId) }
+            }
+        }
+        if (hasGeminiByokKey()) {
+            val geminiRes = refreshGeminiModels()
+            if (geminiRes.isSuccess) {
+                anySucceeded = true
+            }
+        }
+        if (anySucceeded) {
+            preferences.update { it.copy(lastModelCatalogSyncAtMs = now) }
+        }
+        return anySucceeded
     }
 
     suspend fun addOrUpdateCustomProvider(

@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CalendarToday
@@ -30,9 +33,6 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FirstPage
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -107,9 +107,9 @@ internal fun InlineEditingPanel(
         // Row 2: Precision Cursor Navigation (Line Start / Prev / Next / Line End)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             EditingActionTile("⇤", Icons.Default.FirstPage, palette, Modifier.weight(1f)) { bridge.moveCursorToLineStart() }
-            EditingActionTile("←", Icons.Default.KeyboardArrowLeft, palette, Modifier.weight(1f)) { bridge.moveCursorBy(-1) }
-            EditingActionTile("→", Icons.Default.KeyboardArrowRight, palette, Modifier.weight(1f)) { bridge.moveCursorBy(1) }
-            EditingActionTile("⇥", Icons.Default.LastPage, palette, Modifier.weight(1f)) { bridge.moveCursorToLineEnd() }
+            EditingActionTile("←", Icons.AutoMirrored.Filled.KeyboardArrowLeft, palette, Modifier.weight(1f)) { bridge.moveCursorBy(-1) }
+            EditingActionTile("→", Icons.AutoMirrored.Filled.KeyboardArrowRight, palette, Modifier.weight(1f)) { bridge.moveCursorBy(1) }
+            EditingActionTile("⇥", Icons.AutoMirrored.Filled.LastPage, palette, Modifier.weight(1f)) { bridge.moveCursorToLineEnd() }
         }
 
         // Row 3: Word Jump, Undo, Redo & Forward Delete

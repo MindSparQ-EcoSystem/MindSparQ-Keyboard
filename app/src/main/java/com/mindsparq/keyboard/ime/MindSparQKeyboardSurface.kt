@@ -122,8 +122,25 @@ object QuickMathEvaluator {
         return if (res % 1.0 == 0.0 && abs(res) < 1e12) {
             res.toLong().toString()
         } else {
-            String.format("%.2f", res).trimEnd('0').trimEnd('.')
+            String.format(java.util.Locale.US, "%.2f", res).trimEnd('0').trimEnd('.')
         }
+    }
+}
+
+/**
+ * Returns true if every char in [token] belongs to a word-composing sequence:
+ * letters, Devanagari/Indic combining marks (matras, halanta, chandrabindu, anusvara),
+ * or ZWJ/ZWNJ joiners used in conjuncts.
+ */
+internal fun isComposingWordToken(token: String): Boolean {
+    if (token.isEmpty()) return false
+    return token.all { ch ->
+        if (ch.isLetter()) return@all true
+        if (ch == '\u200C' || ch == '\u200D') return@all true
+        val type = Character.getType(ch)
+        type == Character.NON_SPACING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt() ||
+            type == Character.ENCLOSING_MARK.toInt()
     }
 }
 
@@ -213,7 +230,22 @@ fun MindSparQKeyboardSurface(
         lastGlideCommittedWord = null
     }
 
+    val clips by container.clipboardManager.clipsFlow.collectAsState(initial = emptyList())
+    var dismissedRecentClipId by remember { mutableStateOf<Long?>(null) }
+
     val selectionReset by bridge.selectionResetSignal.collectAsState()
+
+    LaunchedEffect(isSensitiveField) {
+        if (isSensitiveField && activePanel in setOf(
+                KeyboardPanel.AI_WRITING,
+                KeyboardPanel.TRANSLATE,
+                KeyboardPanel.VOICE,
+                KeyboardPanel.CLIPBOARD
+            )
+        ) {
+            activePanel = KeyboardPanel.NONE
+        }
+    }
 
     LaunchedEffect(inputSessionKey, selectionReset) {
         composingBuffer = ""
@@ -244,6 +276,9 @@ fun MindSparQKeyboardSurface(
             emojiCombos = emptyList()
             mathResult = null
         } else {
+            if (composingBuffer.isNotEmpty()) {
+                kotlinx.coroutines.delay(35L)
+            }
             val before = bridge.getTextBeforeCursor(60)
             mathResult = QuickMathEvaluator.tryEvaluate(before)
             val prevWord = if (composingBuffer.isNotEmpty()) {
@@ -458,7 +493,7 @@ fun MindSparQKeyboardSurface(
                 val rawOut = if (shiftState != ShiftState.OFF) spec.shiftOutput else spec.output
                 val insertingMidWord = composingBuffer.isEmpty() &&
                     bridge.getTextAfterCursor(1).firstOrNull()?.isLetterOrDigit() == true
-                if (layer == KeyboardLayer.ALPHA && rawOut.length == 1 && rawOut[0].isLetter() && !insertingMidWord) {
+                if (layer == KeyboardLayer.ALPHA && isComposingWordToken(rawOut) && !insertingMidWord) {
                     composingBuffer += rawOut
                     if (config.activeLanguage == InputLanguageMode.ROMANIZED_NEPALI) {
                         val preview = RomanNepaliTransliterator
@@ -742,8 +777,29 @@ fun MindSparQKeyboardSurface(
                         }
                     )
 
-                    // 2. Prediction / Glide Alternatives / Context Chips / Quick Math / Privacy Strip
+                    // 2. Prediction / Glide Alternatives / 1-Tap Smart Paste / Context Chips / Quick Math / Privacy Strip
                     val displaySuggestions = if (glideAlternatives.isNotEmpty()) glideAlternatives else suggestions
+                    val recentClipToSuggest = remember(
+                        clips,
+                        isSensitiveField,
+                        isPasswordField,
+                        config.incognitoMode,
+                        config.clipboardAutoCapture,
+                        composingBuffer,
+                        dismissedRecentClipId
+                    ) {
+                        if (isSensitiveField || isPasswordField || config.incognitoMode ||
+                            !config.clipboardAutoCapture || composingBuffer.isNotEmpty()
+                        ) {
+                            null
+                        } else {
+                            val nowMs = System.currentTimeMillis()
+                            clips.firstOrNull { clip ->
+                                clip.id != dismissedRecentClipId &&
+                                    (nowMs - clip.createdAt) in 0L..120_000L
+                            }
+                        }
+                    }
                     PredictionStrip(
                         palette = palette,
                         strings = strings,
@@ -756,6 +812,18 @@ fun MindSparQKeyboardSurface(
                         mathResult = mathResult,
                         activeLanguage = config.activeLanguage,
                         fancyFontStyle = config.fancyFontStyle,
+                        recentClipText = recentClipToSuggest?.text,
+                        onPasteRecentClip = {
+                            val clip = recentClipToSuggest ?: return@PredictionStrip
+                            triggerFeedback(isSpecial = false)
+                            clearGlideState()
+                            bridge.commitText(clip.text)
+                            dismissedRecentClipId = clip.id
+                        },
+                        onDismissRecentClip = {
+                            val clip = recentClipToSuggest ?: return@PredictionStrip
+                            dismissedRecentClipId = clip.id
+                        },
                         onOpenLanguagePicker = {
                             triggerFeedback(isSpecial = true)
                             activePanel = if (activePanel == KeyboardPanel.LANGUAGE_PICKER) KeyboardPanel.NONE else KeyboardPanel.LANGUAGE_PICKER
@@ -868,7 +936,11 @@ fun MindSparQKeyboardSurface(
                                     )
                                     .onGloballyPositioned { gridCoordinates = it }
                                     .then(
-                                        if (config.swipeTypingEnabled && layer == KeyboardLayer.ALPHA && !isSensitiveField) {
+                                        if (config.swipeTypingEnabled &&
+                                            layer == KeyboardLayer.ALPHA &&
+                                            !isSensitiveField &&
+                                            !effectiveContext.usesNumericKeypad
+                                        ) {
                                             Modifier.pointerInput(
                                                 config.activeLanguage,
                                                 config.mixedNepaliEnglish,
@@ -1265,6 +1337,7 @@ private fun InlineKeyboardPanel(
                 config = config,
                 palette = palette,
                 bridge = bridge,
+                isSensitiveField = isSensitiveField,
                 isInSystemIme = isInSystemIme,
                 onGrantConsent = onGrantAiConsent,
                 onOpenSettingsApp = onOpenSettingsApp,
