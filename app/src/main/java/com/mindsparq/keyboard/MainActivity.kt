@@ -75,7 +75,7 @@ import com.mindsparq.keyboard.ui.screens.BackupAboutScreen
 import com.mindsparq.keyboard.ui.screens.ClipboardManagerScreen
 import com.mindsparq.keyboard.ui.screens.CustomizationHubScreen
 import com.mindsparq.keyboard.ui.screens.CustomizationStudioScreen
-import com.mindsparq.keyboard.ui.screens.DictionaryScreen
+import com.mindsparq.keyboard.ui.screens.LanguageNepaliSettingsScreen
 import com.mindsparq.keyboard.ui.screens.FontManagerScreen
 import com.mindsparq.keyboard.ui.screens.HomeDashboardScreen
 import com.mindsparq.keyboard.ui.screens.LanguageNepaliSettingsScreen
@@ -469,14 +469,6 @@ fun MindSparQAppRoot(
                                 viewModel = viewModel,
                                 config = config,
                                 onBack = { navController.popBackStack() }
-                            )
-                        }
-                        composable(AppRoutes.DICTIONARY) {
-                            DictionaryScreen(
-                                viewModel = viewModel,
-                                config = config,
-                                onBack = { navController.popBackStack() },
-                                onNavigate = navigateTo
                             )
                         }
                         composable(AppRoutes.VAULT_HUB) {

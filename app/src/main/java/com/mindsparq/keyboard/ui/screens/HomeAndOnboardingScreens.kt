@@ -1,9 +1,14 @@
 package com.mindsparq.keyboard.ui.screens
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -62,6 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -170,6 +176,18 @@ fun WelcomeOnboardingScreen(
 
     var currentStep by remember { mutableIntStateOf(0) }
     val step = steps[currentStep]
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasMicPermission = granted
+        onRefreshStatus()
+    }
 
     Column(
         modifier = Modifier
@@ -376,6 +394,63 @@ fun WelcomeOnboardingScreen(
                         }
                     )
                 }
+                item {
+                    ElevatedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 600.dp),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (hasMicPermission) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.primaryContainer
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Mic,
+                                        contentDescription = null,
+                                        tint = if (hasMicPermission) Color.White else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Microphone Permission", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        if (hasMicPermission) "Allowed • Voice typing ready" else "Switch ON now for voice dictation",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = hasMicPermission,
+                                onCheckedChange = { enable ->
+                                    if (enable) {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                                modifier = Modifier.testTag("onboarding_mic_permission_switch")
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -563,7 +638,7 @@ fun HomeDashboardScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(Color(0xE8053336), Color(0xAA0B1E2E))
+                                        listOf(Color(0xE80F172A), Color(0xCC1D4ED8))
                                     )
                                 )
                         )
@@ -668,18 +743,17 @@ fun HomeDashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val ready = imeStatus.isEnabled && imeStatus.isDefault
                                     StatusPill(
-                                        text = if (imeStatus.isEnabled) strings.imeOn else strings.enableIme,
-                                        active = imeStatus.isEnabled
+                                        text = if (ready) "Keyboard Ready" else "Setup Needed",
+                                        active = ready
                                     )
-                                    StatusPill(
-                                        text = if (imeStatus.isDefault) strings.defaultBadge else strings.pickDefault,
-                                        active = imeStatus.isDefault
-                                    )
-                                    StatusPill(
-                                        text = if (hasAnyKey) strings.byokReady else strings.addApiKey,
-                                        active = hasAnyKey
-                                    )
+                                    if (hasAnyKey) {
+                                        StatusPill(
+                                            text = "AI Ready",
+                                            active = true
+                                        )
+                                    }
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

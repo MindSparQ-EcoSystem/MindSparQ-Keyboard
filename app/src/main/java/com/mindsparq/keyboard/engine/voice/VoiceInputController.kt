@@ -38,7 +38,8 @@ data class VoiceUiState(
     val isRecognitionAvailable: Boolean = false,
     val isOnDeviceAvailable: Boolean = false,
     val activeLanguageTag: String = AUTO_LANGUAGE_TAG,
-    val detectedLocaleLabel: String = "Auto (NE / HI / EN)"
+    val detectedLocaleLabel: String = "Auto (NE / HI / EN)",
+    val needsSystemVoiceFallback: Boolean = false
 ) {
     companion object {
         const val AUTO_LANGUAGE_TAG = "auto"
@@ -88,18 +89,29 @@ class VoiceInputController(private val context: Context) {
 
     fun startListening(
         languageTag: String = VoiceUiState.AUTO_LANGUAGE_TAG,
-        preferOffline: Boolean = false,
         keyboardLanguageHint: String = "ne",
         onTranscriptReady: (String) -> Unit,
-        onVoiceCommand: (VoiceCommand) -> Unit
+        onVoiceCommand: (VoiceCommand) -> Unit,
+        onRequestSystemFallback: (() -> Unit)? = null
     ) {
         val caps = refreshCapabilities(languageTag)
         if (!caps.hasMicPermission) {
-            _state.value = caps.copy(errorMessage = "Microphone permission is required for voice typing.")
+            _state.value = caps.copy(
+                errorMessage = "Microphone permission is required for voice typing.",
+                needsSystemVoiceFallback = false
+            )
             return
         }
         if (!caps.isRecognitionAvailable) {
-            _state.value = caps.copy(errorMessage = "Android speech recognition service is unavailable on this device.")
+            if (onRequestSystemFallback != null) {
+                _state.value = caps.copy(errorMessage = null, needsSystemVoiceFallback = true)
+                onRequestSystemFallback()
+                return
+            }
+            _state.value = caps.copy(
+                errorMessage = "Android speech recognition service is unavailable on this device.",
+                needsSystemVoiceFallback = true
+            )
             return
         }
 
@@ -111,18 +123,9 @@ class VoiceInputController(private val context: Context) {
                 else -> "ne-NP"
             }
             val locales = listOf(primary, "hi-IN", "ne-NP", "en-IN", "en-US").distinct()
-            locales.forEach { loc -> candidateQueue.addLast(loc to preferOffline) }
-            if (preferOffline) {
-                // Online fallback if offline model is absent for Nepali/Hindi
-                candidateQueue.addLast(primary to false)
-                candidateQueue.addLast("hi-IN" to false)
-                candidateQueue.addLast("en-US" to false)
-            }
+            locales.forEach { loc -> candidateQueue.addLast(loc to false) }
         } else {
-            candidateQueue.addLast(languageTag to preferOffline)
-            if (preferOffline) {
-                candidateQueue.addLast(languageTag to false)
-            }
+            candidateQueue.addLast(languageTag to false)
         }
 
         startAttempt(
@@ -130,7 +133,8 @@ class VoiceInputController(private val context: Context) {
             isAutoMode = isAuto,
             attempts = candidateQueue,
             onTranscriptReady = onTranscriptReady,
-            onVoiceCommand = onVoiceCommand
+            onVoiceCommand = onVoiceCommand,
+            onRequestSystemFallback = onRequestSystemFallback
         )
     }
 
@@ -139,7 +143,8 @@ class VoiceInputController(private val context: Context) {
         isAutoMode: Boolean,
         attempts: ArrayDeque<Pair<String, Boolean>>,
         onTranscriptReady: (String) -> Unit,
-        onVoiceCommand: (VoiceCommand) -> Unit
+        onVoiceCommand: (VoiceCommand) -> Unit,
+        onRequestSystemFallback: (() -> Unit)? = null
     ) {
         if (attempts.isEmpty()) return
         val (targetLocale, offlineFlag) = attempts.removeFirst()
@@ -156,6 +161,7 @@ class VoiceInputController(private val context: Context) {
                             isListening = true,
                             isPaused = false,
                             errorMessage = null,
+                            needsSystemVoiceFallback = false,
                             activeLanguageTag = requestedMode,
                             detectedLocaleLabel = if (isAutoMode) {
                                 "Auto (NE•HI•EN) • ${displayLabelForTag(targetLocale)}"
@@ -185,12 +191,28 @@ class VoiceInputController(private val context: Context) {
                                 (offlineFlag && error == SpeechRecognizer.ERROR_NETWORK)
                             )
                         if (canRetryLocale) {
-                            startAttempt(requestedMode, isAutoMode, attempts, onTranscriptReady, onVoiceCommand)
+                            startAttempt(requestedMode, isAutoMode, attempts, onTranscriptReady, onVoiceCommand, onRequestSystemFallback)
+                            return
+                        }
+                        val hasGrantedMic = runCatching {
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                        }.getOrDefault(false)
+                        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && hasGrantedMic) {
+                            _state.value = _state.value.copy(
+                                isListening = false,
+                                rmsDb = 0f,
+                                needsSystemVoiceFallback = true,
+                                errorMessage = "Inline speech blocked by device voice service — opening system voice dialog."
+                            )
+                            onRequestSystemFallback?.invoke()
                             return
                         }
                         val msg = when (error) {
                             SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission denied"
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
                             SpeechRecognizer.ERROR_NETWORK -> "Network needed for Nepali/Hindi cloud speech"
                             SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech network timeout"
                             SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized; try speaking clearly"
@@ -203,6 +225,7 @@ class VoiceInputController(private val context: Context) {
                         _state.value = _state.value.copy(
                             isListening = false,
                             rmsDb = 0f,
+                            needsSystemVoiceFallback = false,
                             errorMessage = msg
                         )
                     }
@@ -243,8 +266,7 @@ class VoiceInputController(private val context: Context) {
 
                 val intent = buildRecognizerIntent(
                     targetLocale = targetLocale,
-                    isAutoMode = isAutoMode,
-                    preferOffline = offlineFlag
+                    isAutoMode = isAutoMode
                 )
                 recognizer.startListening(intent)
             } catch (e: Exception) {
@@ -258,10 +280,10 @@ class VoiceInputController(private val context: Context) {
 
     private fun buildRecognizerIntent(
         targetLocale: String,
-        isAutoMode: Boolean,
-        preferOffline: Boolean
+        isAutoMode: Boolean
     ): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, targetLocale)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, targetLocale)
@@ -282,9 +304,6 @@ class VoiceInputController(private val context: Context) {
                     RecognizerIntent.LANGUAGE_SWITCH_QUICK_RESPONSE
                 )
                 putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, multiLocales)
-            }
-            if (preferOffline) {
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
         }
     }

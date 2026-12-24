@@ -165,7 +165,6 @@ fun AiAssistantScreen(
         if (granted) {
             viewModel.voiceController.startListening(
                 languageTag = config.voiceLanguageTag,
-                preferOffline = config.preferOfflineVoice,
                 keyboardLanguageHint = config.activeLanguage.code,
                 onTranscriptReady = { transcript ->
                     inputText = if (inputText.isBlank()) transcript else "$inputText $transcript"
@@ -173,6 +172,30 @@ fun AiAssistantScreen(
                 onVoiceCommand = {}
             )
         }
+    }
+
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val matches = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS).orEmpty()
+        val spoken = com.mindsparq.keyboard.engine.voice.VoiceInputController
+            .selectBestMultilingualTranscript(matches, isAutoMode = config.voiceLanguageTag == "auto")
+        if (spoken.isNotBlank()) {
+            val formatted = com.mindsparq.keyboard.engine.voice.VoiceInputController.applyBasicPunctuation(spoken)
+            inputText = if (inputText.isBlank()) formatted else "$inputText $formatted"
+        }
+    }
+
+    val launchSystemVoiceFallback: () -> Unit = {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(
+                android.speech.RecognizerIntent.EXTRA_LANGUAGE,
+                if (config.voiceLanguageTag == "auto") "ne-NP" else config.voiceLanguageTag
+            )
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak Nepali, Hindi, or English...")
+        }
+        runCatching { systemVoiceLauncher.launch(intent) }
     }
 
     Scaffold(
@@ -267,12 +290,12 @@ fun AiAssistantScreen(
                                         } else {
                                             viewModel.voiceController.startListening(
                                                 languageTag = config.voiceLanguageTag,
-                                                preferOffline = config.preferOfflineVoice,
                                                 keyboardLanguageHint = config.activeLanguage.code,
                                                 onTranscriptReady = { transcript ->
                                                     inputText = if (inputText.isBlank()) transcript else "$inputText $transcript"
                                                 },
-                                                onVoiceCommand = {}
+                                                onVoiceCommand = {},
+                                                onRequestSystemFallback = launchSystemVoiceFallback
                                             )
                                         }
                                     },
@@ -1065,12 +1088,36 @@ fun VoiceSettingsScreen(
     onBack: () -> Unit
 ) {
     val voiceState by viewModel.voiceState.collectAsState()
-    val offlineModels by viewModel.offlineModels.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
         viewModel.voiceController.refreshCapabilities(config.voiceLanguageTag)
+    }
+
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val matches = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS).orEmpty()
+        val spoken = com.mindsparq.keyboard.engine.voice.VoiceInputController
+            .selectBestMultilingualTranscript(matches, isAutoMode = config.voiceLanguageTag == "auto")
+        if (spoken.isNotBlank()) {
+            val formatted = com.mindsparq.keyboard.engine.voice.VoiceInputController.applyBasicPunctuation(spoken)
+            viewModel.previewBridge.commitText("$formatted ")
+        }
+    }
+
+    val launchSystemVoiceFallback: () -> Unit = {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(
+                android.speech.RecognizerIntent.EXTRA_LANGUAGE,
+                if (config.voiceLanguageTag == "auto") "ne-NP" else config.voiceLanguageTag
+            )
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak Nepali, Hindi, or English...")
+        }
+        runCatching { systemVoiceLauncher.launch(intent) }
     }
 
     val voiceLanguages = listOf(
@@ -1104,20 +1151,44 @@ fun VoiceSettingsScreen(
             item {
                 ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Microphone & Device Speech Status", style = MaterialTheme.typography.titleMedium)
-                        Text("Mic Permission: ${if (voiceState.hasMicPermission) "Granted" else "Not Granted"}")
-                        Text("Active Voice Mode: ${voiceState.detectedLocaleLabel}")
-                        Text("System Speech Recognizer: ${if (voiceState.isRecognitionAvailable) "Available" else "Unavailable"}")
-                        Text("Android On-Device Offline Pack: ${if (voiceState.isOnDeviceAvailable) "Supported" else "System Dependent / Online Fallback"}")
-
-                        if (!voiceState.hasMicPermission) {
-                            Button(
-                                onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                                modifier = Modifier.testTag("request_mic_permission_button")
-                            ) {
-                                Text("Grant Microphone Permission")
+                        Text("Voice Permission & Status", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Microphone for Voice Typing", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (voiceState.hasMicPermission) "Granted • Ready for dictation" else "Turn ON to grant microphone access immediately",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
+                            Switch(
+                                checked = voiceState.hasMicPermission,
+                                onCheckedChange = { enable ->
+                                    if (enable) {
+                                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    } else {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    android.net.Uri.parse("package:${context.packageName}")
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("voice_mic_permission_switch")
+                            )
                         }
+                        Text("Active Voice Mode: ${voiceState.detectedLocaleLabel}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Speech Service: ${if (voiceState.isRecognitionAvailable) "Ready" else "Using System Dialog Fallback"}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }
@@ -1143,21 +1214,6 @@ fun VoiceSettingsScreen(
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Prefer Offline Recognition", style = MaterialTheme.typography.titleSmall)
-                                Text("Uses on-device pack when available and falls back online for Nepali/Hindi automatically.", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Switch(
-                                checked = config.preferOfflineVoice,
-                                onCheckedChange = { v -> viewModel.updateConfig { it.copy(preferOfflineVoice = v) } }
-                            )
-                        }
-
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
@@ -1168,10 +1224,10 @@ fun VoiceSettingsScreen(
                                     } else {
                                         viewModel.voiceController.startListening(
                                             languageTag = config.voiceLanguageTag,
-                                            preferOffline = config.preferOfflineVoice,
                                             keyboardLanguageHint = config.activeLanguage.code,
                                             onTranscriptReady = { viewModel.previewBridge.commitText("$it ") },
-                                            onVoiceCommand = {}
+                                            onVoiceCommand = {},
+                                            onRequestSystemFallback = launchSystemVoiceFallback
                                         )
                                     }
                                 },
@@ -1179,6 +1235,11 @@ fun VoiceSettingsScreen(
                             ) {
                                 Icon(if (voiceState.isListening) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null)
                                 Text(if (voiceState.isListening) " Stop Listening" else " Test Mic Dictation")
+                            }
+                            if (voiceState.hasMicPermission) {
+                                OutlinedButton(onClick = launchSystemVoiceFallback) {
+                                    Text("System Mic")
+                                }
                             }
                         }
 
@@ -1213,30 +1274,6 @@ fun VoiceSettingsScreen(
                             "\"make this professional\" • \"translate into english\""
                         ).forEach { cmd ->
                             Text("• $cmd", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
-
-            item {
-                ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Offline Engines & Evaluation Packs", style = MaterialTheme.typography.titleMedium)
-                        offlineModels.forEach { model ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(model.name, fontWeight = FontWeight.SemiBold)
-                                        Text(model.status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    }
-                                    Text("${model.language} • ${model.engineType} (${model.sizeMb} MB)", style = MaterialTheme.typography.bodySmall)
-                                    Text(model.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
                         }
                     }
                 }

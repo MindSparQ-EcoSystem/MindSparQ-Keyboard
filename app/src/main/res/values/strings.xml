@@ -1,10 +1,10 @@
 <resources>
     <string name="app_name">MindSparQ</string>
     <string name="ime_service_name">MindSparQ AI Keyboard</string>
-    <string name="subtype_english_us">English (US)</string>
-    <string name="subtype_nepali_romanized">Nepali (Romanized)</string>
-    <string name="subtype_nepali_devanagari">नेपाली (Devanagari)</string>
-    <string name="subtype_nepali_traditional">नेपाली (Traditional / Remington)</string>
+    <string name="subtype_english_us">MindSparQ AI Keyboard (EN • NP)</string>
+    <string name="subtype_nepali_romanized">MindSparQ AI Keyboard (NEP • Romanized)</string>
+    <string name="subtype_nepali_devanagari">MindSparQ AI Keyboard (नेपाली • NP)</string>
+    <string name="subtype_nepali_traditional">MindSparQ AI Keyboard (नेपाली • Traditional)</string>
     <string name="tagline">Type Smarter. Speak Faster. Create Anything.</string>
     <string name="enable_keyboard_title">Enable MindSparQ</string>
     <string name="select_keyboard_title">Switch to MindSparQ</string>

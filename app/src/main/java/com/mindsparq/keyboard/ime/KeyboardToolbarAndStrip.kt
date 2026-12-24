@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +59,7 @@ import com.mindsparq.keyboard.core.data.InputLanguageMode
 import com.mindsparq.keyboard.core.data.KeyboardConfigState
 import com.mindsparq.keyboard.core.data.LocalAppStrings
 import com.mindsparq.keyboard.core.data.ToolbarActionId
+import com.mindsparq.keyboard.engine.nepali.WordRelations
 import com.mindsparq.keyboard.engine.nepali.WordSuggestion
 import com.mindsparq.keyboard.ui.theme.KeyboardPalette
 
@@ -304,6 +307,13 @@ internal fun PredictionStrip(
     activeLanguage: InputLanguageMode,
     fancyFontStyle: FancyFontStyle,
     recentClipText: String? = null,
+    sentencePredictions: List<String> = emptyList(),
+    wordRelations: WordRelations? = null,
+    canRunAiPredict: Boolean = false,
+    isLoadingAiPredict: Boolean = false,
+    onRequestAiPredict: () -> Unit = {},
+    onSelectSentencePrediction: (String) -> Unit = {},
+    onReplaceWithRelatedWord: (String) -> Unit = {},
     onPasteRecentClip: () -> Unit = {},
     onDismissRecentClip: () -> Unit = {},
     onOpenLanguagePicker: () -> Unit,
@@ -313,173 +323,281 @@ internal fun PredictionStrip(
     onSelectSuggestion: (WordSuggestion) -> Unit,
     onSelectEmojiCombo: (String) -> Unit
 ) {
-    Row(
+    androidx.compose.foundation.layout.Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(34.dp)
             .background(palette.boardBackground)
-            .padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        when {
-            isPasswordField || isSensitiveField -> {
-                Icon(Icons.Default.Lock, contentDescription = strings.protectedFieldBanner, tint = palette.accent, modifier = Modifier.size(14.dp))
-                Text(
-                    text = strings.protectedFieldBanner,
-                    fontSize = 11.sp,
-                    color = palette.keySubText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            incognitoMode -> {
-                Icon(Icons.Default.VisibilityOff, contentDescription = strings.incognitoFieldBanner, tint = palette.accent, modifier = Modifier.size(14.dp))
-                Text(
-                    text = strings.incognitoFieldBanner,
-                    fontSize = 11.sp,
-                    color = palette.keySubText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            else -> {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(palette.accent.copy(alpha = 0.16f))
-                        .clickable { onOpenLanguagePicker() }
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                        .testTag("prediction_lang_badge")
-                ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            when {
+                isPasswordField || isSensitiveField -> {
+                    Icon(Icons.Default.Lock, contentDescription = strings.protectedFieldBanner, tint = palette.accent, modifier = Modifier.size(14.dp))
                     Text(
-                        text = activeLanguage.shortLabel,
+                        text = strings.protectedFieldBanner,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.accent
+                        color = palette.keySubText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (fancyFontStyle != FancyFontStyle.NORMAL) {
+                incognitoMode -> {
+                    Icon(Icons.Default.VisibilityOff, contentDescription = strings.incognitoFieldBanner, tint = palette.accent, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = strings.incognitoFieldBanner,
+                        fontSize = 11.sp,
+                        color = palette.keySubText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                else -> {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(palette.accent.copy(alpha = 0.22f))
-                            .clickable { onOpenFancyFonts() }
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .background(palette.accent.copy(alpha = 0.14f))
+                            .clickable { onOpenLanguagePicker() }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("prediction_lang_badge")
                     ) {
                         Text(
-                            text = fancyFontStyle.label,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = activeLanguage.shortLabel,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = palette.accent
                         )
                     }
-                }
-                LazyRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!recentClipText.isNullOrBlank()) {
-                        item(key = "smart_paste_pill") {
-                            val preview = recentClipText.replace('\n', ' ').trim().let {
-                                if (it.length > 22) it.take(22) + "…" else it
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(palette.accent.copy(alpha = 0.20f))
-                                    .clickable(onClick = onPasteRecentClip)
-                                    .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
-                                    .testTag("smart_paste_suggestion_pill"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentPaste,
-                                    contentDescription = "Paste recent clip",
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = preview,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "×",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.accent.copy(alpha = 0.78f),
-                                    modifier = Modifier
-                                        .clickable(onClick = onDismissRecentClip)
-                                        .padding(horizontal = 3.dp)
-                                )
-                            }
-                        }
-                    }
-                    items(contextChips) { chipToken ->
+                    if (fancyFontStyle != FancyFontStyle.NORMAL) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.accent.copy(alpha = 0.16f))
-                                .clickable { onSelectContextChip(chipToken) }
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                                .testTag("context_chip_$chipToken")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accent.copy(alpha = 0.22f))
+                                .clickable { onOpenFancyFonts() }
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = chipToken,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                text = fancyFontStyle.label,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = palette.accent
                             )
                         }
                     }
-                    if (mathResult != null) {
-                        item {
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!recentClipText.isNullOrBlank()) {
+                            item(key = "smart_paste_pill") {
+                                val preview = recentClipText.replace('\n', ' ').trim().let {
+                                    if (it.length > 22) it.take(22) + "…" else it
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.accent.copy(alpha = 0.18f))
+                                        .clickable(onClick = onPasteRecentClip)
+                                        .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                                        .testTag("smart_paste_suggestion_pill"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentPaste,
+                                        contentDescription = "Paste recent clip",
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = preview,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "×",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accent.copy(alpha = 0.78f),
+                                        modifier = Modifier
+                                            .clickable(onClick = onDismissRecentClip)
+                                            .padding(horizontal = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                        items(contextChips) { chipToken ->
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(palette.accent)
-                                    .clickable { onSelectMath(mathResult) }
+                                    .background(palette.accent.copy(alpha = 0.16f))
+                                    .clickable { onSelectContextChip(chipToken) }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    .testTag("context_chip_$chipToken")
+                            ) {
+                                Text(
+                                    text = chipToken,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.accent
+                                )
+                            }
+                        }
+                        if (mathResult != null) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.accent)
+                                        .clickable { onSelectMath(mathResult) }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text("= $mathResult", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.onAccent)
+                                }
+                            }
+                        }
+                        items(sentencePredictions) { phrase ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.accent.copy(alpha = 0.14f))
+                                    .clickable { onSelectSentencePrediction(phrase) }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    .testTag("sentence_prediction_chip"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = phrase,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.keyText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (canRunAiPredict) {
+                            item(key = "ai_predict_btn") {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.accent)
+                                        .clickable(enabled = !isLoadingAiPredict, onClick = onRequestAiPredict)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .testTag("ai_sentence_predict_button"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = "Predict sentence with AI",
+                                        tint = palette.onAccent,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = if (isLoadingAiPredict) "…" else "AI",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.onAccent
+                                    )
+                                }
+                            }
+                        }
+                        items(emojiCombos) { combo ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.accent.copy(alpha = 0.14f))
+                                    .clickable { onSelectEmojiCombo(combo) }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(text = combo, fontSize = 13.sp)
+                            }
+                        }
+                        items(suggestions.take(3)) { sug ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (sug.isAutocorrect) palette.accent.copy(alpha = 0.20f)
+                                        else palette.keyBackground.copy(alpha = 0.9f)
+                                    )
+                                    .clickable { onSelectSuggestion(sug) }
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
-                                Text("= $mathResult", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.onAccent)
+                                Text(
+                                    text = sug.word,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (sug.isAutocorrect) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (sug.isAutocorrect) palette.accent else palette.keyText
+                                )
                             }
                         }
                     }
-                    items(emojiCombos) { combo ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.accent.copy(alpha = 0.14f))
-                                .clickable { onSelectEmojiCombo(combo) }
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(text = combo, fontSize = 13.sp)
-                        }
+                }
+            }
+        }
+
+        // Compact secondary Synonym (≈) & Antonym (≠) bar shown only when the user typed a known word
+        if (!isPasswordField && !isSensitiveField && !incognitoMode && wordRelations != null) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(27.dp)
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(wordRelations.synonyms.take(3)) { syn ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.accent.copy(alpha = 0.12f))
+                            .clickable { onReplaceWithRelatedWord(syn) }
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .testTag("synonym_chip_$syn")
+                    ) {
+                        Text(
+                            text = "≈ $syn",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.accent,
+                            maxLines = 1
+                        )
                     }
-                    items(suggestions) { sug ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (sug.isAutocorrect) palette.accent.copy(alpha = 0.20f)
-                                    else palette.keyBackground.copy(alpha = 0.85f)
-                                )
-                                .clickable { onSelectSuggestion(sug) }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = sug.word,
-                                fontSize = 14.sp,
-                                fontWeight = if (sug.isAutocorrect) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (sug.isAutocorrect) palette.accent else palette.keyText
-                            )
-                        }
+                }
+                items(wordRelations.antonyms.take(2)) { ant ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.specialKeyBackground.copy(alpha = 0.9f))
+                            .clickable { onReplaceWithRelatedWord(ant) }
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .testTag("antonym_chip_$ant")
+                    ) {
+                        Text(
+                            text = "≠ $ant",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.keySubText,
+                            maxLines = 1
+                        )
                     }
                 }
             }

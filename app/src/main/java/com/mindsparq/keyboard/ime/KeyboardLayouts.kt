@@ -95,6 +95,7 @@ object KeyboardLayouts {
                 InputLanguageMode.FRENCH -> frenchAzertyLayout(fieldContext, spaceLabel)
                 InputLanguageMode.GERMAN -> germanQwertzLayout(fieldContext, spaceLabel)
                 InputLanguageMode.ARABIC -> arabicLayout(fieldContext, spaceLabel)
+                InputLanguageMode.AI_ASSISTANT -> englishQwerty(fieldContext, spaceLabel)
             }
         }
         return if (splitTablet) {

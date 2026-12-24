@@ -17,8 +17,11 @@ private val Context.keyboardDataStore: DataStore<Preferences> by preferencesData
 
 enum class InputLanguageMode(val code: String, val label: String, val shortLabel: String) {
     ENGLISH("en", "English", "EN"),
-    ROMANIZED_NEPALI("ne_roman", "नेपाली (रोमानाइज्ड)", "ने-R"),
+    // MindSparQ AI keyboard mode
+    AI_ASSISTANT("ai", "MindSparQ AI", "AI"),
+    // Nepali variants below English US in the input method list
     DEVANAGARI_UNICODE("ne_dev", "नेपाली युनिकोड", "नेपाली"),
+    ROMANIZED_NEPALI("ne_roman", "नेपाली (रोमानाइज्ड)", "ने-R"),
     TRADITIONAL_NEPALI("ne_trad", "परम्परागत नेपाली", "परम्परा"),
     HINDI("hi", "हिन्दी", "हिन्दी"),
     SPANISH("es", "Español", "ES"),
@@ -213,7 +216,6 @@ data class KeyboardConfigState(
     val lastModelCatalogSyncAtMs: Long = 0L,
     val highThinkingEnabled: Boolean = false,
     val voiceLanguageTag: String = "auto",
-    val preferOfflineVoice: Boolean = false,
     val handwritingPalmRejection: Boolean = false,
     val handwritingPenStyle: String = "FOUNTAIN",
     val handwritingStrokeWidthDp: Float = 4.2f,
@@ -270,6 +272,7 @@ class KeyboardPreferencesRepository(private val context: Context) {
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val SYNC_UI_WITH_KB = booleanPreferencesKey("sync_ui_with_kb")
         val ACTIVE_LANGUAGE = stringPreferencesKey("active_language")
+        val AI_ASSISTANT = stringPreferencesKey("ai_assistant_mode")
         val MIXED_NEPALI_ENGLISH = booleanPreferencesKey("mixed_nepali_english")
         val USE_NEPALI_NUMERALS = booleanPreferencesKey("use_nepali_numerals")
         val AUTO_CAP = booleanPreferencesKey("auto_cap")
@@ -339,7 +342,6 @@ class KeyboardPreferencesRepository(private val context: Context) {
         val LAST_MODEL_CATALOG_SYNC_AT_MS = longPreferencesKey("last_model_catalog_sync_at_ms")
         val HIGH_THINKING_ENABLED = booleanPreferencesKey("high_thinking_enabled")
         val VOICE_LANG_TAG = stringPreferencesKey("voice_lang_tag")
-        val PREFER_OFFLINE_VOICE = booleanPreferencesKey("prefer_offline_voice")
         val HW_PALM_REJECTION = booleanPreferencesKey("hw_palm_rejection")
         val HW_PEN_STYLE = stringPreferencesKey("hw_pen_style")
         val HW_STROKE_WIDTH_DP = floatPreferencesKey("hw_stroke_width_dp")
@@ -364,8 +366,10 @@ class KeyboardPreferencesRepository(private val context: Context) {
         appLanguage = AppLanguage.entries.find { it.code == prefs[Keys.APP_LANGUAGE] }
             ?: AppLanguage.ENGLISH,
         syncUiWithKeyboardLanguage = prefs[Keys.SYNC_UI_WITH_KB] ?: true,
-        activeLanguage = InputLanguageMode.entries.find { it.code == prefs[Keys.ACTIVE_LANGUAGE] }
-            ?: InputLanguageMode.ENGLISH,
+        activeLanguage = prefs[Keys.ACTIVE_LANGUAGE].let { code ->
+            InputLanguageMode.entries.find { it.code == code }
+                ?: InputLanguageMode.AI_ASSISTANT
+        },
         mixedNepaliEnglish = prefs[Keys.MIXED_NEPALI_ENGLISH] ?: true,
         useNepaliNumeralsInDevanagari = prefs[Keys.USE_NEPALI_NUMERALS] ?: false,
         autoCapitalization = prefs[Keys.AUTO_CAP] ?: true,
@@ -444,7 +448,6 @@ class KeyboardPreferencesRepository(private val context: Context) {
         lastModelCatalogSyncAtMs = prefs[Keys.LAST_MODEL_CATALOG_SYNC_AT_MS] ?: 0L,
         highThinkingEnabled = prefs[Keys.HIGH_THINKING_ENABLED] ?: false,
         voiceLanguageTag = prefs[Keys.VOICE_LANG_TAG] ?: "auto",
-        preferOfflineVoice = prefs[Keys.PREFER_OFFLINE_VOICE] ?: false,
         handwritingPalmRejection = prefs[Keys.HW_PALM_REJECTION] ?: false,
         handwritingPenStyle = prefs[Keys.HW_PEN_STYLE] ?: "FOUNTAIN",
         handwritingStrokeWidthDp = prefs[Keys.HW_STROKE_WIDTH_DP] ?: 4.2f,
@@ -476,6 +479,7 @@ class KeyboardPreferencesRepository(private val context: Context) {
             prefs[Keys.APP_LANGUAGE] = next.appLanguage.code
             prefs[Keys.SYNC_UI_WITH_KB] = next.syncUiWithKeyboardLanguage
             prefs[Keys.ACTIVE_LANGUAGE] = next.activeLanguage.code
+            prefs[Keys.AI_ASSISTANT] = next.activeLanguage.code
             prefs[Keys.MIXED_NEPALI_ENGLISH] = next.mixedNepaliEnglish
             prefs[Keys.USE_NEPALI_NUMERALS] = next.useNepaliNumeralsInDevanagari
             prefs[Keys.AUTO_CAP] = next.autoCapitalization
@@ -545,7 +549,6 @@ class KeyboardPreferencesRepository(private val context: Context) {
             prefs[Keys.LAST_MODEL_CATALOG_SYNC_AT_MS] = next.lastModelCatalogSyncAtMs
             prefs[Keys.HIGH_THINKING_ENABLED] = next.highThinkingEnabled
             prefs[Keys.VOICE_LANG_TAG] = next.voiceLanguageTag
-            prefs[Keys.PREFER_OFFLINE_VOICE] = next.preferOfflineVoice
             prefs[Keys.HW_PALM_REJECTION] = next.handwritingPalmRejection
             prefs[Keys.HW_PEN_STYLE] = next.handwritingPenStyle
             prefs[Keys.HW_STROKE_WIDTH_DP] = next.handwritingStrokeWidthDp.coerceIn(2f, 10f)

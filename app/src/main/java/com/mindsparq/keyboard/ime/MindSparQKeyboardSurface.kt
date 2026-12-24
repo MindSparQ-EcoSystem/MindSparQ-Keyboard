@@ -79,6 +79,8 @@ import com.mindsparq.keyboard.core.di.AppContainer
 import com.mindsparq.keyboard.engine.nepali.FancyFontEngine
 import com.mindsparq.keyboard.engine.nepali.NepaliUnicodeUtils
 import com.mindsparq.keyboard.engine.nepali.RomanNepaliTransliterator
+import com.mindsparq.keyboard.engine.nepali.SentencePredictionEngine
+import com.mindsparq.keyboard.engine.nepali.WordRelations
 import com.mindsparq.keyboard.engine.nepali.WordSuggestion
 import com.mindsparq.keyboard.engine.voice.VoiceInputController
 import com.mindsparq.keyboard.engine.voice.VoiceUiState
@@ -183,7 +185,19 @@ fun MindSparQKeyboardSurface(
     var lastGlideCommittedWord by remember { mutableStateOf<String?>(null) }
     var emojiCombos by remember { mutableStateOf<List<String>>(emptyList()) }
     var mathResult by remember { mutableStateOf<String?>(null) }
+    var sentencePredictions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var aiSentencePredictions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isLoadingAiPredict by remember { mutableStateOf(false) }
+    var wordRelations by remember { mutableStateOf<WordRelations?>(null) }
     var activeLongPressKey by remember { mutableStateOf<KeySpec?>(null) }
+    var hasUserAiKey by remember {
+        mutableStateOf(
+            container.aiGateway.hasGeminiByokKey() || container.aiGateway.hasOpenRouterKey()
+        )
+    }
+    LaunchedEffect(config.preferredAiProvider, config.aiCloudConsentGranted) {
+        hasUserAiKey = container.aiGateway.hasAnyUserApiKey()
+    }
 
     var dragOffsetX by remember(config.floatingOffsetXDp) { mutableFloatStateOf(config.floatingOffsetXDp) }
     var dragOffsetY by remember(config.floatingOffsetYDp) { mutableFloatStateOf(config.floatingOffsetYDp) }
@@ -275,11 +289,14 @@ fun MindSparQKeyboardSurface(
             suggestions = emptyList()
             emojiCombos = emptyList()
             mathResult = null
+            sentencePredictions = emptyList()
+            aiSentencePredictions = emptyList()
+            wordRelations = null
         } else {
             if (composingBuffer.isNotEmpty()) {
                 kotlinx.coroutines.delay(35L)
             }
-            val before = bridge.getTextBeforeCursor(60)
+            val before = bridge.getTextBeforeCursor(80)
             mathResult = QuickMathEvaluator.tryEvaluate(before)
             val prevWord = if (composingBuffer.isNotEmpty()) {
                 val trimmed = before.trimEnd()
@@ -294,9 +311,25 @@ fun MindSparQKeyboardSurface(
                 languageMode = config.activeLanguage,
                 mixedNepaliEnglish = config.mixedNepaliEnglish
             )
-            emojiCombos = container.emojiRepository.suggestCombosForText(
-                (before + " " + composingBuffer).takeLast(50)
-            )
+            // Full-sentence continuation predictions (only after real typed content)
+            sentencePredictions = if (composingBuffer.isEmpty() && before.isNotBlank()) {
+                SentencePredictionEngine.predictSentenceContinuations(before, config.activeLanguage)
+            } else {
+                emptyList()
+            }
+            if (composingBuffer.isNotEmpty()) {
+                aiSentencePredictions = emptyList()
+            }
+            // Bilingual Synonym (≈) & Antonym (≠) lookup for active or just-typed word
+            val targetRelationWord = composingBuffer.ifBlank { prevWord.orEmpty() }
+            wordRelations = SentencePredictionEngine.lookupWordRelations(targetRelationWord)
+            emojiCombos = if (before.isBlank() && composingBuffer.isBlank()) {
+                emptyList()
+            } else {
+                container.emojiRepository.suggestCombosForText(
+                    (before + " " + composingBuffer).takeLast(50)
+                )
+            }
         }
     }
 
@@ -800,6 +833,14 @@ fun MindSparQKeyboardSurface(
                             }
                         }
                     }
+                    val combinedSentencePredictions = (aiSentencePredictions + sentencePredictions).distinct().take(2)
+                    val canRunAiPredict = hasUserAiKey &&
+                        config.aiCloudConsentGranted &&
+                        !isSensitiveField &&
+                        !isPasswordField &&
+                        !config.incognitoMode &&
+                        composingBuffer.isEmpty() &&
+                        bridge.getTextBeforeCursor(80).trim().length >= 4
                     PredictionStrip(
                         palette = palette,
                         strings = strings,
@@ -813,6 +854,58 @@ fun MindSparQKeyboardSurface(
                         activeLanguage = config.activeLanguage,
                         fancyFontStyle = config.fancyFontStyle,
                         recentClipText = recentClipToSuggest?.text,
+                        sentencePredictions = combinedSentencePredictions,
+                        wordRelations = wordRelations,
+                        canRunAiPredict = canRunAiPredict,
+                        isLoadingAiPredict = isLoadingAiPredict,
+                        onRequestAiPredict = {
+                            val ctx = bridge.getTextBeforeCursor(160).trim()
+                            if (ctx.isBlank() || isLoadingAiPredict) return@PredictionStrip
+                            scope.launch {
+                                isLoadingAiPredict = true
+                                val prompt = SentencePredictionEngine.buildAiSentencePredictionPrompt(ctx, config.activeLanguage)
+                                container.aiGateway.streamPrompt(
+                                    prompt = prompt,
+                                    providerId = config.preferredAiProvider,
+                                    preferredGeminiModel = config.preferredGeminiModel,
+                                    geminiByokModel = config.geminiByokModel,
+                                    openRouterModel = config.openRouterModel,
+                                    taskType = "SENTENCE_PREDICT"
+                                ).collect { ev ->
+                                    when (ev) {
+                                        is com.mindsparq.keyboard.engine.ai.AiStreamEvent.Completed -> {
+                                            aiSentencePredictions = SentencePredictionEngine.parseAiSentencePredictions(ev.fullText)
+                                            isLoadingAiPredict = false
+                                        }
+                                        is com.mindsparq.keyboard.engine.ai.AiStreamEvent.Error -> {
+                                            isLoadingAiPredict = false
+                                        }
+                                        is com.mindsparq.keyboard.engine.ai.AiStreamEvent.Chunk -> Unit
+                                    }
+                                }
+                                isLoadingAiPredict = false
+                            }
+                        },
+                        onSelectSentencePrediction = { phrase ->
+                            triggerFeedback(isSpecial = false)
+                            clearGlideState()
+                            val before = bridge.getTextBeforeCursor(12)
+                            val prefixSpace = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
+                            bridge.commitText("$prefixSpace$phrase ")
+                            aiSentencePredictions = emptyList()
+                            sentencePredictions = emptyList()
+                        },
+                        onReplaceWithRelatedWord = { replacement ->
+                            triggerFeedback(isSpecial = false)
+                            clearGlideState()
+                            if (composingBuffer.isNotEmpty()) {
+                                commitWordAndReset(replacement, trailingSpace = true)
+                            } else {
+                                bridge.deleteLastWord()
+                                bridge.commitText("$replacement ")
+                            }
+                            wordRelations = SentencePredictionEngine.lookupWordRelations(replacement)
+                        },
                         onPasteRecentClip = {
                             val clip = recentClipToSuggest ?: return@PredictionStrip
                             triggerFeedback(isSpecial = false)

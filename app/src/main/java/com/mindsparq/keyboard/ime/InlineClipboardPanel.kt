@@ -1,6 +1,7 @@
 package com.mindsparq.keyboard.ime
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,13 +16,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.OpenInFull
@@ -34,7 +38,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +65,24 @@ import com.mindsparq.keyboard.engine.nepali.NepaliUnicodeUtils
 import com.mindsparq.keyboard.ui.theme.KeyboardPalette
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+private fun formatRelativeAge(createdAtMs: Long): String {
+    val diffSec = ((System.currentTimeMillis() - createdAtMs) / 1000L).coerceAtLeast(0L)
+    return when {
+        diffSec < 60L -> "Just now"
+        diffSec < 3600L -> "${diffSec / 60L}m ago"
+        diffSec < 86_400L -> "${diffSec / 3600L}h ago"
+        else -> "${diffSec / 86_400L}d ago"
+    }
+}
+
+private fun categoryAccentColor(category: String): Color = when (category.uppercase()) {
+    "URL" -> Color(0xFF2563EB)
+    "EMAIL" -> Color(0xFF0284C7)
+    "PHONE" -> Color(0xFF16A34A)
+    "CODE" -> Color(0xFF7C3AED)
+    else -> Color(0xFF64748B)
+}
 
 @Composable
 fun InlineClipboardPanel(
@@ -85,9 +107,9 @@ fun InlineClipboardPanel(
         clipboardManager.snippetsFlow.collectLatest { snippets = it }
     }
 
-    var tab by remember { mutableIntStateOf(0) } // 0 = Clips, 1 = Snippets
+    // 0 = Recent, 1 = Snippets, 2 = Pinned
+    var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
-    var clipCategory by remember { mutableStateOf("ALL") }
     var snippetCategory by remember { mutableStateOf("All") }
     var showNewSnippetForm by remember { mutableStateOf(false) }
 
@@ -97,11 +119,11 @@ fun InlineClipboardPanel(
     var newCategory by remember { mutableStateOf("Business") }
     var panelNotice by remember { mutableStateOf<String?>(null) }
 
-    val filteredClips = remember(clips, query, clipCategory) {
+    val displayedClips = remember(clips, query, tab) {
         SmartClipboardManager.filterAndSortClips(
             clips = clips,
             query = query,
-            category = clipCategory
+            category = if (tab == 2) "PINNED" else "ALL"
         )
     }
 
@@ -118,9 +140,9 @@ fun InlineClipboardPanel(
             .fillMaxSize()
             .padding(horizontal = 4.dp, vertical = 2.dp)
             .testTag("inline_clipboard_panel"),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // Header Row: Back + Tabs + Capture / Clear / Resize
+        // Sleek Studio Header: Back + Recent / Pinned / Snippets + Capture + Resize
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -134,50 +156,55 @@ fun InlineClipboardPanel(
                     .clickable(onClick = onClose)
                     .testTag("inline_clipboard_close")
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
+                Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = strings.back,
                         tint = palette.accent,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Text(strings.back, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
                 }
             }
 
-            listOf(
-                0 to "Clips (${clips.size})",
-                1 to "Snippets (${snippets.size})"
-            ).forEach { (idx, title) ->
-                val active = tab == idx
-                Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = if (active) palette.accent else palette.specialKeyBackground,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { tab = idx }
-                        .testTag("inline_clip_tab_$idx")
-                ) {
-                    Text(
-                        text = title,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (active) palette.onAccent else palette.keyText,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
+            val tabs = listOf(
+                Triple(0, "Recent", "inline_clip_tab_0"),
+                Triple(2, "Pinned", "inline_clip_tab_pinned"),
+                Triple(1, "Snippets", "inline_clip_tab_1")
+            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.specialKeyBackground.copy(alpha = 0.7f))
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                tabs.forEach { (idx, label, tag) ->
+                    val active = tab == idx
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (active) palette.accent else Color.Transparent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { tab = idx }
+                            .testTag(tag)
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) palette.onAccent else palette.keyText,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
-            if (tab == 0) {
+            if (tab != 1) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = palette.accent.copy(alpha = 0.16f),
+                    color = palette.accent.copy(alpha = 0.14f),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
@@ -188,64 +215,36 @@ fun InlineClipboardPanel(
                                     retentionHours = config.clipboardRetentionHours
                                 )
                                 panelNotice = if (config.incognitoMode) {
-                                    "Incognito active: capture paused"
+                                    "Incognito active"
                                 } else {
-                                    "Checked system clipboard"
+                                    "Clipboard synced"
                                 }
                             }
                         }
                         .testTag("inline_clip_capture_btn")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.ContentPaste,
-                            contentDescription = "Capture clipboard",
-                            tint = palette.accent,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text("Capture", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
-                    }
-                }
-                if (clips.isNotEmpty()) {
-                    TextButton(
-                        onClick = { scope.launch { clipboardManager.clearAllClips() } },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Text(strings.clear, fontSize = 10.5.sp, color = palette.keySubText)
-                    }
+                    Icon(
+                        Icons.Default.ContentPaste,
+                        contentDescription = "Capture clipboard",
+                        tint = palette.accent,
+                        modifier = Modifier.padding(6.dp).size(15.dp)
+                    )
                 }
             } else if (!isInSystemIme) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (showNewSnippetForm) palette.accent else palette.accent.copy(alpha = 0.16f),
+                    color = if (showNewSnippetForm) palette.accent else palette.accent.copy(alpha = 0.14f),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { showNewSnippetForm = !showNewSnippetForm }
                         .testTag("inline_snippet_new_toggle")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = "New snippet",
-                            tint = if (showNewSnippetForm) palette.onAccent else palette.accent,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = if (showNewSnippetForm) "Hide" else "New",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (showNewSnippetForm) palette.onAccent else palette.accent
-                        )
-                    }
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = "New snippet",
+                        tint = if (showNewSnippetForm) palette.onAccent else palette.accent,
+                        modifier = Modifier.padding(6.dp).size(15.dp)
+                    )
                 }
             }
 
@@ -275,7 +274,7 @@ fun InlineClipboardPanel(
                 onValueChange = { query = it },
                 placeholder = {
                     Text(
-                        if (tab == 0) "Search encrypted clips..." else "Search snippets or /shortcut...",
+                        if (tab == 1) "Search snippets or /shortcut…" else "Search saved clips…",
                         fontSize = 11.5.sp
                     )
                 },
@@ -290,147 +289,110 @@ fun InlineClipboardPanel(
             Text(
                 text = notice,
                 fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
                 color = palette.accent,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
 
-        if (tab == 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                SmartClipboardManager.CLIP_FILTER_CATEGORIES.forEach { cat ->
-                    val count = when (cat) {
-                        "ALL" -> clips.size
-                        "PINNED" -> clips.count { it.isPinned }
-                        else -> clips.count { it.category.equals(cat, ignoreCase = true) }
-                    }
-                    FilterChip(
-                        selected = clipCategory == cat,
-                        onClick = { clipCategory = cat },
-                        label = { Text("$cat ($count)", fontSize = 10.sp) },
-                        modifier = Modifier.testTag("inline_clip_filter_$cat")
-                    )
-                }
-            }
-
-            if (filteredClips.isEmpty()) {
+        if (tab == 0 || tab == 2) {
+            if (displayedClips.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
                         text = when {
-                            config.incognitoMode -> "Incognito Mode active — new clips won't be auto-saved."
-                            clipCategory == "PINNED" -> "No pinned clips yet. Tap the pin icon on any clip to keep it at the top."
-                            else -> "Encrypted clipboard is empty. Copy text or tap Capture."
+                            config.incognitoMode -> "Incognito active — clips are not saved."
+                            tab == 2 -> "Pin important items to keep them handy here."
+                            else -> "Copy any text to save it securely in your vault."
                         },
                         color = palette.keySubText,
                         fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp)
                     )
                 }
             } else {
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(filteredClips, key = { it.id }) { item ->
+                    items(displayedClips, key = { it.id }) { item ->
+                        val dotColor = categoryAccentColor(item.category)
                         Surface(
-                            shape = RoundedCornerShape(11.dp),
-                            color = if (item.isPinned) {
-                                palette.accent.copy(alpha = 0.11f)
-                            } else {
-                                palette.keyBackground
-                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.keyBackground,
                             border = BorderStroke(
-                                width = if (item.isPinned) 1.dp else 0.5.dp,
-                                color = if (item.isPinned) palette.accent.copy(alpha = 0.45f) else palette.keySubText.copy(alpha = 0.2f)
+                                width = if (item.isPinned) 1.2.dp else 0.7.dp,
+                                color = if (item.isPinned) palette.accent.copy(alpha = 0.65f) else palette.keySubText.copy(alpha = 0.16f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(94.dp)
                                 .clickable { bridge.commitText(item.text) }
                                 .testTag("inline_clip_item_${item.id}")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = item.text,
+                                    color = palette.keyText,
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = palette.specialKeyBackground
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                        )
+                                        Text(
+                                            text = formatRelativeAge(item.createdAt),
+                                            fontSize = 9.5.sp,
+                                            color = palette.keySubText,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { scope.launch { clipboardManager.togglePin(item) } },
+                                            modifier = Modifier.size(24.dp).testTag("inline_clip_pin_${item.id}")
                                         ) {
-                                            Text(
-                                                text = item.category,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.keySubText,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            Icon(
+                                                Icons.Default.PushPin,
+                                                contentDescription = "Pin clip",
+                                                tint = if (item.isPinned) palette.accent else palette.keySubText.copy(alpha = 0.6f),
+                                                modifier = Modifier.size(13.dp)
                                             )
                                         }
-                                        if (item.isPinned) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = palette.accent.copy(alpha = 0.18f)
-                                            ) {
-                                                Text(
-                                                    text = "PINNED",
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = palette.accent,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
+                                        IconButton(
+                                            onClick = { scope.launch { clipboardManager.deleteClip(item.id) } },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Delete clip",
+                                                tint = palette.keySubText.copy(alpha = 0.6f),
+                                                modifier = Modifier.size(13.dp)
+                                            )
                                         }
                                     }
-                                    Text(
-                                        text = item.text,
-                                        color = palette.keyText,
-                                        fontSize = 12.5.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { scope.launch { clipboardManager.togglePin(item) } },
-                                    modifier = Modifier.size(34.dp).testTag("inline_clip_pin_${item.id}")
-                                ) {
-                                    Icon(
-                                        Icons.Default.PushPin,
-                                        contentDescription = "Pin clip to top",
-                                        tint = if (item.isPinned) palette.accent else palette.keySubText,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        clipboardManager.copyToSystemClipboard(item.text)
-                                        panelNotice = "Copied to system clipboard"
-                                    },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.ContentCopy,
-                                        contentDescription = "Copy clip",
-                                        tint = palette.keySubText,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { scope.launch { clipboardManager.deleteClip(item.id) } },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Delete clip",
-                                        tint = palette.keySubText,
-                                        modifier = Modifier.size(15.dp)
-                                    )
                                 }
                             }
                         }
@@ -438,7 +400,7 @@ fun InlineClipboardPanel(
                 }
             }
         } else {
-            // Snippets Tab with Categories + Inline Creation (in-app)
+            // Snippets Tab with clean category chips & inline creation
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -446,11 +408,10 @@ fun InlineClipboardPanel(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 (listOf("All") + SmartClipboardManager.SNIPPET_CATEGORIES).forEach { cat ->
-                    val count = if (cat == "All") snippets.size else snippets.count { it.category.equals(cat, ignoreCase = true) }
                     FilterChip(
                         selected = snippetCategory == cat,
                         onClick = { snippetCategory = cat },
-                        label = { Text("$cat ($count)", fontSize = 10.sp) },
+                        label = { Text(cat, fontSize = 10.sp) },
                         modifier = Modifier.testTag("inline_snippet_cat_$cat")
                     )
                 }
@@ -459,7 +420,7 @@ fun InlineClipboardPanel(
             if (showNewSnippetForm && !isInSystemIme) {
                 val bsToday = remember { NepaliUnicodeUtils.toBikramSambat().first }
                 Surface(
-                    shape = RoundedCornerShape(11.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = palette.keyBackground,
                     border = BorderStroke(0.8.dp, palette.accent.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
@@ -491,20 +452,6 @@ fun InlineClipboardPanel(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            SmartClipboardManager.SNIPPET_CATEGORIES.forEach { cat ->
-                                FilterChip(
-                                    selected = newCategory == cat,
-                                    onClick = { newCategory = cat },
-                                    label = { Text(cat, fontSize = 10.sp) }
-                                )
-                            }
-                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
@@ -520,13 +467,11 @@ fun InlineClipboardPanel(
                                             newTitle = ""
                                             newContent = ""
                                             showNewSnippetForm = false
-                                            panelNotice = "Saved snippet in $newCategory"
+                                            panelNotice = "Snippet saved"
                                         }
                                     }
                                 }
-                            ) {
-                                Text("Save Snippet", fontSize = 11.sp)
-                            }
+                            ) { Text("Save", fontSize = 11.sp) }
                             OutlinedButton(onClick = { showNewSnippetForm = false }) {
                                 Text("Cancel", fontSize = 11.sp)
                             }
@@ -538,10 +483,9 @@ fun InlineClipboardPanel(
             if (filteredSnippets.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "No snippets in $snippetCategory. Type /shortcut while typing or add one in Vault.",
+                        text = "No snippets yet. Add shortcuts like /email or /namaste.",
                         color = palette.keySubText,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp)
+                        fontSize = 12.sp
                     )
                 }
             } else {
@@ -554,48 +498,30 @@ fun InlineClipboardPanel(
                         Surface(
                             shape = RoundedCornerShape(11.dp),
                             color = palette.keyBackground,
-                            border = BorderStroke(0.5.dp, palette.keySubText.copy(alpha = 0.2f)),
+                            border = BorderStroke(0.6.dp, palette.keySubText.copy(alpha = 0.16f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { bridge.commitText(resolved) }
                                 .testTag("inline_snippet_item_${snippet.id}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Text(snippet.shortcut, color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                                         Text(
-                                            text = snippet.shortcut,
-                                            color = palette.accent,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp
-                                        )
-                                        Text(
-                                            text = snippet.title,
+                                            snippet.title,
                                             color = palette.keyText,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 11.5.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = palette.specialKeyBackground
-                                        ) {
-                                            Text(
-                                                text = snippet.category,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.keySubText,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                            )
-                                        }
                                     }
                                     Text(
                                         text = resolved,
@@ -607,14 +533,9 @@ fun InlineClipboardPanel(
                                 }
                                 IconButton(
                                     onClick = { scope.launch { clipboardManager.deleteSnippet(snippet.id) } },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(30.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Delete snippet",
-                                        tint = palette.keySubText,
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete snippet", tint = palette.keySubText, modifier = Modifier.size(15.dp))
                                 }
                             }
                         }

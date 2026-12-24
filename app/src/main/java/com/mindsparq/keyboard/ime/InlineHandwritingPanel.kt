@@ -478,25 +478,35 @@ internal fun InlineHandwritingPanel(
                         if (pts.isEmpty()) return
                         val basePx = widthDp.dp.toPx()
                         if (pts.size == 1) {
-                            drawCircle(color = color, radius = basePx * 0.6f, center = Offset(pts[0].x, pts[0].y))
+                            drawCircle(color = color, radius = basePx * 0.58f, center = Offset(pts[0].x, pts[0].y))
                             return
                         }
-                        for (i in 1 until pts.size) {
-                            val p0 = pts[i - 1]
-                            val p1 = pts[i]
-                            val pressureFactor = when (style) {
-                                HandwritingPenStyle.FOUNTAIN -> 0.45f + ((p0.pressure + p1.pressure) * 0.5f) * 1.15f
-                                HandwritingPenStyle.BALLPOINT -> 0.9f
-                                HandwritingPenStyle.BRUSH -> 0.85f + ((p0.pressure + p1.pressure) * 0.5f) * 1.55f
-                            }
-                            drawLine(
-                                color = if (style == HandwritingPenStyle.BRUSH) color.copy(alpha = 0.86f) else color,
-                                start = Offset(p0.x, p0.y),
-                                end = Offset(p1.x, p1.y),
-                                strokeWidth = (basePx * pressureFactor).coerceIn(1.5f, 28f),
-                                cap = StrokeCap.Round
-                            )
+                        val strokeColor = if (style == HandwritingPenStyle.BRUSH) color.copy(alpha = 0.85f) else color
+                        val avgPressure = pts.map { it.pressure }.average().toFloat().coerceIn(0.2f, 1.0f)
+                        val strokeWidth = when (style) {
+                            HandwritingPenStyle.FOUNTAIN -> (basePx * (0.65f + avgPressure * 0.85f)).coerceIn(2f, 22f)
+                            HandwritingPenStyle.BALLPOINT -> (basePx * 0.82f).coerceIn(1.8f, 14f)
+                            HandwritingPenStyle.BRUSH -> (basePx * (1.0f + avgPressure * 1.1f)).coerceIn(3f, 28f)
                         }
+                        // Smooth Quadratic Bézier spline rendering (zero jagged line segments)
+                        val smoothPath = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(pts[0].x, pts[0].y)
+                            for (i in 1 until pts.size - 1) {
+                                val midX = (pts[i].x + pts[i + 1].x) * 0.5f
+                                val midY = (pts[i].y + pts[i + 1].y) * 0.5f
+                                quadraticTo(pts[i].x, pts[i].y, midX, midY)
+                            }
+                            lineTo(pts.last().x, pts.last().y)
+                        }
+                        drawPath(
+                            path = smoothPath,
+                            color = strokeColor,
+                            style = Stroke(
+                                width = strokeWidth,
+                                cap = StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round
+                            )
+                        )
                     }
 
                     strokes.forEach { st ->

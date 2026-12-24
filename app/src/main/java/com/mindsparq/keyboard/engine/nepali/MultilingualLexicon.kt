@@ -166,6 +166,7 @@ object MultilingualLexicon {
         InputLanguageMode.FRENCH -> frenchWords
         InputLanguageMode.GERMAN -> germanWords
         InputLanguageMode.ARABIC -> arabicWords
+        InputLanguageMode.AI_ASSISTANT -> englishWords
     }
 
     val nextWordBigrams: Map<InputLanguageMode, Map<String, List<String>>> = mapOf(

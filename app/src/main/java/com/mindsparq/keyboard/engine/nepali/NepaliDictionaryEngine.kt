@@ -7,7 +7,9 @@ import java.util.Locale
 data class WordSuggestion(
     val word: String,
     val isAutocorrect: Boolean = false,
-    val isPersonal: Boolean = false
+    val isPersonal: Boolean = false,
+    val synonyms: List<String> = emptyList(),
+    val antonyms: List<String> = emptyList()
 )
 
 data class DictionaryEntry(
@@ -160,7 +162,12 @@ class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
 
         fun add(word: String, isAutocorrect: Boolean = false, isPersonal: Boolean = false) {
             if (word.isNotBlank() && seen.add(word)) {
-                results.add(WordSuggestion(word, isAutocorrect, isPersonal))
+                // Look up synonyms and antonyms from local dictionary
+                val dictEntries = lookupLocalDictionary(word)
+                val dictEntry = dictEntries.firstOrNull()
+                val syns = dictEntry?.synonyms?.take(3)?.toList() ?: emptyList()
+                val ants = dictEntry?.antonyms?.take(3)?.toList() ?: emptyList()
+                results.add(WordSuggestion(word, isAutocorrect, isPersonal, syns, ants))
             }
         }
 
@@ -274,8 +281,9 @@ class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
         languageMode: InputLanguageMode
     ): List<WordSuggestion> {
         val prev = previousWord?.trim().orEmpty()
+        // Never show random starter clutter ("I", "Hello", "Thanks") when the field is empty
         if (prev.isEmpty()) {
-            return MultilingualLexicon.startersFor(languageMode).map { WordSuggestion(it) }
+            return emptyList()
         }
 
         val results = mutableListOf<String>()

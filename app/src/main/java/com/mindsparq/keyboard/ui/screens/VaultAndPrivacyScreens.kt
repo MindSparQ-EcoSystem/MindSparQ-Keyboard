@@ -587,17 +587,30 @@ fun PrivacyDashboardScreen(
 
             item {
                 ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Permissions & System Integration", style = MaterialTheme.typography.titleMedium)
-                        Text("Keyboard Enabled in Android: ${if (imeStatus.isEnabled) "Yes" else "No"}")
-                        Text("Default System Keyboard: ${if (imeStatus.isDefault) "Yes" else "No"}")
-                        Text("Microphone (RECORD_AUDIO): ${if (voiceState.hasMicPermission) "Granted" else "Not Granted"}")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { openAndroidKeyboardSettings(context) }) { Text("IME Settings") }
-                            OutlinedButton(onClick = { showSystemInputMethodPicker(context) }) { Text("Switch IME") }
-                            if (!voiceState.hasMicPermission) {
-                                Button(onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Grant Mic") }
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Permissions & Keyboard Setup", style = MaterialTheme.typography.titleMedium)
+                        PrivacySwitchRow(
+                            title = "Microphone for Voice Typing",
+                            subtitle = if (voiceState.hasMicPermission) "Granted • Ready to dictate" else "Turn ON to allow voice typing",
+                            checked = voiceState.hasMicPermission,
+                            tag = "privacy_mic_permission_switch"
+                        ) { enable ->
+                            if (enable) {
+                                micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            } else {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.parse("package:${context.packageName}")
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
                             }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { openAndroidKeyboardSettings(context) }) { Text("Keyboard Settings") }
+                            OutlinedButton(onClick = { showSystemInputMethodPicker(context) }) { Text("Choose Keyboard") }
                         }
                     }
                 }
@@ -666,7 +679,6 @@ fun BackupAboutScreen(
 ) {
     val context = LocalContext.current
     val config by viewModel.config.collectAsState()
-    val featureFlags by viewModel.featureFlags.collectAsState()
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
     val updateDownloadedReady by viewModel.updateDownloadedReady.collectAsState()
     var exportedJson by remember { mutableStateOf("") }
@@ -1080,7 +1092,7 @@ fun BackupAboutScreen(
                                 .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(Color(0xFF063A3D), Color(0xFF0E2A3F))
+                                        listOf(Color(0xFF0F172A), Color(0xFF1D4ED8))
                                     )
                                 )
                                 .padding(16.dp)
@@ -1394,38 +1406,6 @@ fun BackupAboutScreen(
                         ) { Text("Import JSON") }
                         statusText?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            }
-
-            item {
-                ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Core vs Optional Pro Feature Flags", style = MaterialTheme.typography.titleMedium)
-                        }
-                        Text(
-                            "Core typing, Nepali Unicode, encrypted clipboard, and privacy controls remain unlocked forever.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        featureFlags.forEach { flag ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("${flag.title} (${flag.tier})", fontWeight = FontWeight.SemiBold)
-                                    Text(flag.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(
-                                    checked = flag.enabled,
-                                    onCheckedChange = { enabled -> viewModel.setFeatureFlagEnabled(flag.flagKey, enabled) }
-                                )
-                            }
                         }
                     }
                 }

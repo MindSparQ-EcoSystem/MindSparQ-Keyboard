@@ -2,26 +2,27 @@ package com.mindsparq.keyboard.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Brand Core Palette: Teal + Green + Blue on Crisp White / Deep Navy
-val BrandTealPrimary = Color(0xFF0B7A75)
-val BrandTealDark = Color(0xFF065450)
-val BrandTealContainer = Color(0xFFD3F2EF)
-val BrandOnTealContainer = Color(0xFF00201E)
+// Modern Royal Blue + Crisp Sky + Clean Slate Palette (zero muddy brown/dark buttons)
+val BrandBluePrimary = Color(0xFF2563EB)
+val BrandBlueDark = Color(0xFF1D4ED8)
+val BrandBlueContainer = Color(0xFFDBEAFE)
+val BrandOnBlueContainer = Color(0xFF1E3A8A)
 
-val BrandEmeraldSecondary = Color(0xFF15803D)
-val BrandEmeraldContainer = Color(0xFFD6F5E0)
+val BrandSkySecondary = Color(0xFF0284C7)
+val BrandSkyContainer = Color(0xFFE0F2FE)
+val BrandOnSkyContainer = Color(0xFF0C4A6E)
 
-val BrandAzureTertiary = Color(0xFF1D6FE8)
-val BrandAzureContainer = Color(0xFFDCEBFF)
+val BrandIndigoTertiary = Color(0xFF4F46E5)
+val BrandIndigoContainer = Color(0xFFE0E7FF)
 
-val SurfaceLight = Color(0xFFF8FAFB)
+val SurfaceLight = Color(0xFFF6F8FC)
 val SurfaceCardLight = Color(0xFFFFFFFF)
-val OnSurfaceLight = Color(0xFF0F1F24)
-val OnSurfaceVariantLight = Color(0xFF4F646B)
-val OutlineLight = Color(0xFFD5E1E4)
+val OnSurfaceLight = Color(0xFF0F172A)
+val OnSurfaceVariantLight = Color(0xFF475569)
+val OutlineLight = Color(0xFFD5DEE9)
 
-val SurfaceDark = Color(0xFF0A131A)
-val SurfaceCardDark = Color(0xFF12202B)
-val OnSurfaceDark = Color(0xFFEAF3F5)
-val OnSurfaceVariantDark = Color(0xFF9AB0B8)
-val OutlineDark = Color(0xFF233847)
+val SurfaceDark = Color(0xFF0B1120)
+val SurfaceCardDark = Color(0xFF111827)
+val OnSurfaceDark = Color(0xFFF1F5F9)
+val OnSurfaceVariantDark = Color(0xFF94A3B8)
+val OutlineDark = Color(0xFF334155)

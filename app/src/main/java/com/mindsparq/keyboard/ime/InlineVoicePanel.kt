@@ -130,7 +130,6 @@ internal fun InlineVoicePanel(
                         } else {
                             voiceController.startListening(
                                 languageTag = config.voiceLanguageTag,
-                                preferOffline = config.preferOfflineVoice,
                                 keyboardLanguageHint = config.activeLanguage.code,
                                 onTranscriptReady = { text -> bridge.commitText("$text ") },
                                 onVoiceCommand = { cmd ->

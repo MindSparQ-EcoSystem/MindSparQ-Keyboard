@@ -246,4 +246,44 @@ class EnterpriseProductionAuditTest {
             java.util.Locale.setDefault(prevLocale)
         }
     }
+
+    @Test
+    fun sentencePredictorAndWordRelationsWorkAcrossEnglishAndNepali() {
+        val engine = com.mindsparq.keyboard.engine.nepali.SentencePredictionEngine
+        val enMode = com.mindsparq.keyboard.core.data.InputLanguageMode.ENGLISH
+        val neMode = com.mindsparq.keyboard.core.data.InputLanguageMode.DEVANAGARI_UNICODE
+        val romanMode = com.mindsparq.keyboard.core.data.InputLanguageMode.ROMANIZED_NEPALI
+
+        // Blank field produces zero clutter
+        assertTrue(engine.predictSentenceContinuations("", enMode).isEmpty())
+        assertTrue(engine.predictSentenceContinuations("   ", neMode).isEmpty())
+        assertTrue(engine.predictSentenceContinuations("Done.", enMode).isEmpty())
+
+        // Contextual full-sentence continuations
+        val enThanks = engine.predictSentenceContinuations("Thank you", enMode)
+        assertTrue("Expected English sentence continuation for 'Thank you', got $enThanks", enThanks.isNotEmpty())
+        val enWill = engine.predictSentenceContinuations("I will", enMode)
+        assertTrue(enWill.any { it.contains("shortly") || it.contains("soon") })
+
+        val neNamaste = engine.predictSentenceContinuations("नमस्ते", neMode)
+        assertTrue("Expected Nepali continuation for 'नमस्ते', got $neNamaste", neNamaste.isNotEmpty())
+        val romanNamaste = engine.predictSentenceContinuations("namaste", romanMode)
+        assertTrue("Expected Romanized Nepali continuation for 'namaste', got $romanNamaste", romanNamaste.isNotEmpty())
+
+        // Bilingual Synonyms & Antonyms
+        val happyRel = engine.lookupWordRelations("happy")
+        assertNotNull(happyRel)
+        assertTrue(happyRel!!.synonyms.contains("joyful"))
+        assertTrue(happyRel.antonyms.contains("sad"))
+
+        val neGoodRel = engine.lookupWordRelations("राम्रो")
+        assertNotNull(neGoodRel)
+        assertTrue(neGoodRel!!.synonyms.contains("उत्कृष्ट"))
+        assertTrue(neGoodRel.antonyms.contains("नराम्रो"))
+
+        // AI prediction output parser
+        val parsed = engine.parseAiSentencePredictions("for your time today. | let me know if you need help.")
+        assertEquals(2, parsed.size)
+        assertEquals("for your time today.", parsed[0])
+    }
 }

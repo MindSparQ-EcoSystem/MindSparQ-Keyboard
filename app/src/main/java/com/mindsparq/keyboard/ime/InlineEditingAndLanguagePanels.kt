@@ -299,5 +299,6 @@ internal fun mapInputModeToAppLanguage(mode: InputLanguageMode, currentAppLang: 
         InputLanguageMode.FRENCH -> AppLanguage.FRENCH
         InputLanguageMode.GERMAN -> AppLanguage.GERMAN
         InputLanguageMode.ARABIC -> AppLanguage.ARABIC
+        InputLanguageMode.AI_ASSISTANT -> AppLanguage.ENGLISH
     }
 }
