@@ -67,6 +67,7 @@ class MindSparQInputMethodService :
 
     private lateinit var container: AppContainer
     private lateinit var voiceController: VoiceInputController
+    private var activeBridge: ImeInputConnectionBridge? = null
     private var latestConfig: KeyboardConfigState = KeyboardConfigState()
 
     private var isSensitiveField by mutableStateOf(false)
@@ -145,6 +146,7 @@ class MindSparQInputMethodService :
                 }
             }
         )
+        activeBridge = bridge
 
         val composeView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -203,6 +205,7 @@ class MindSparQInputMethodService :
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        activeBridge?.resetSessionState()
         fieldContext = InputContextEngine.analyze(attribute, latestConfig.smartContextLayoutsEnabled)
         isPasswordField = PrivacyGuard.isPasswordField(attribute) || fieldContext.isPasswordField
         isSensitiveField = PrivacyGuard.isSensitiveInputField(attribute) || fieldContext.isSecureField
@@ -211,6 +214,7 @@ class MindSparQInputMethodService :
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        activeBridge?.resetSessionState()
         fieldContext = InputContextEngine.analyze(info, latestConfig.smartContextLayoutsEnabled)
         isPasswordField = PrivacyGuard.isPasswordField(info) || fieldContext.isPasswordField
         isSensitiveField = PrivacyGuard.isSensitiveInputField(info) || fieldContext.isSecureField
@@ -235,10 +239,14 @@ class MindSparQInputMethodService :
         candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        // If user cleared the field or tapped outside active composing span, reset composing buffer
-        if (candidatesStart == -1 && candidatesEnd == -1 && newSelStart == 0 && newSelEnd == 0 && oldSelStart != 0) {
-            inputSessionKey++
-        }
+        activeBridge?.onExternalSelectionChanged(
+            oldSelStart = oldSelStart,
+            oldSelEnd = oldSelEnd,
+            newSelStart = newSelStart,
+            newSelEnd = newSelEnd,
+            candidatesStart = candidatesStart,
+            candidatesEnd = candidatesEnd
+        )
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

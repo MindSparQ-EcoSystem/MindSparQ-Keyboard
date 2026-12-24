@@ -29,52 +29,7 @@ data class DictionaryEntry(
  */
 class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
 
-    private val commonEnglishWords = listOf(
-        "the", "and", "that", "have", "for", "not", "with", "you", "this", "but",
-        "his", "from", "they", "will", "would", "there", "their", "what", "about",
-        "which", "when", "make", "like", "time", "just", "know", "take", "people",
-        "into", "year", "your", "good", "some", "could", "them", "than", "then",
-        "look", "only", "come", "over", "think", "also", "back", "after", "work",
-        "first", "well", "even", "want", "because", "these", "give", "most",
-        "hello", "hi", "how", "are", "thank", "thanks", "please", "sorry",
-        "morning", "evening", "night", "today", "tomorrow", "yesterday", "minutes",
-        "hours", "meeting", "email", "message", "reply", "beautiful", "awesome",
-        "great", "happy", "project", "keyboard", "nepali", "english", "translate",
-        "schedule", "confirm", "update", "report", "important", "friend", "family"
-    )
-
-    private val commonNepaliWords = listOf(
-        "नमस्ते", "तपाईंलाई", "कस्तो", "छ", "मेरो", "नाम", "नेपाल", "नेपाली",
-        "धन्यवाद", "कृपया", "राम्रो", "सञ्चै", "हुन्छ", "होइन", "आज", "भोलि",
-        "हिजो", "बिहान", "बेलुका", "राति", "घर", "काम", "समय", "साथी", "परिवार",
-        "शुभकामना", "बधाई", "स्वागत", "हजुर", "मलाई", "तिमीलाई", "हामी",
-        "तपाईं", "जाँदै", "आउँदै", "गर्दै", "छु", "छौ", "छन्", "पनि", "पानी",
-        "खाना", "किताब", "स्कूल", "अफिस", "काठमाडौँ", "पोखरा", "ललितपुर", "भक्तपुर"
-    )
-
-    private val englishNextWordBigrams: Map<String, List<String>> = mapOf(
-        "i" to listOf("am", "will", "have", "think"),
-        "will" to listOf("be", "send", "check", "update"),
-        "be" to listOf("there", "back", "ready", "happy"),
-        "there" to listOf("in", "soon", "today", "now"),
-        "in" to listOf("5 minutes", "10 minutes", "a few minutes", "Nepal"),
-        "how" to listOf("are", "is", "about", "much"),
-        "are" to listOf("you", "we", "they"),
-        "thank" to listOf("you", "you so much", "you for"),
-        "good" to listOf("morning", "afternoon", "evening", "night"),
-        "please" to listOf("let me know", "check", "send", "confirm"),
-        "see" to listOf("you", "you soon", "you tomorrow")
-    )
-
-    private val nepaliNextWordBigrams: Map<String, List<String>> = mapOf(
-        "नमस्ते" to listOf("तपाईंलाई", "हजुर", "सञ्चै"),
-        "तपाईंलाई" to listOf("कस्तो", "धेरै", "धन्यवाद"),
-        "कस्तो" to listOf("छ", "छौ", "रहेछ"),
-        "मेरो" to listOf("नाम", "घर", "काम", "साथी"),
-        "म" to listOf("घर", "अफिस", "स्कूल", "ठीक"),
-        "शुभ" to listOf("बिहानी", "रात्रि", "प्रभात", "दिन"),
-        "धेरै" to listOf("धन्यवाद", "राम्रो", "खुसी")
-    )
+    private val sessionBigrams = HashMap<String, LinkedHashMap<String, Int>>()
 
     private val localDictionaryEntries: List<DictionaryEntry> = listOf(
         DictionaryEntry(
@@ -221,43 +176,97 @@ class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
         personalHits.take(2).forEach { add(it.word, isPersonal = true) }
 
         val lower = trimmed.lowercase(Locale.US)
+        val activeVocab = MultilingualLexicon.vocabularyFor(languageMode)
+
         if (languageMode == InputLanguageMode.ENGLISH ||
             (languageMode == InputLanguageMode.ROMANIZED_NEPALI && mixedNepaliEnglish)
         ) {
-            commonEnglishWords
+            val englishHits = MultilingualLexicon.englishWords
                 .filter { it.startsWith(lower) }
                 .take(4)
-                .forEach { add(it) }
+            englishHits.forEach { add(applyCaseTemplate(it, trimmed)) }
+        } else if (languageMode != InputLanguageMode.ROMANIZED_NEPALI) {
+            activeVocab
+                .filter { it.startsWith(trimmed, ignoreCase = true) }
+                .take(4)
+                .forEach { add(applyCaseTemplate(it, trimmed)) }
+        }
 
-            // Edit-distance 1 autocorrect for English typos >= 3 chars
-            if (lower.length >= 3 && results.none { it.word.equals(lower, ignoreCase = true) }) {
-                val close = commonEnglishWords.firstOrNull { editDistance1(lower, it) }
-                if (close != null) add(close, isAutocorrect = true)
+        // Smart Damerau-Levenshtein autocorrect across all languages (handles transpositions, typos)
+        val shouldAutocorrect = lower.length >= 3 &&
+            languageMode != InputLanguageMode.ROMANIZED_NEPALI &&
+            activeVocab.none { it.equals(trimmed, ignoreCase = true) } &&
+            personalHits.none { it.word.equals(trimmed, ignoreCase = true) }
+
+        if (shouldAutocorrect) {
+            val maxDist = if (lower.length >= 5) 2 else 1
+            val bestCorrection = activeVocab
+                .asSequence()
+                .map { candidate ->
+                    val dist = GlideTypingEngine.damerauLevenshtein(
+                        lower,
+                        candidate.lowercase(Locale.US),
+                        maxDist = maxDist
+                    )
+                    candidate to dist
+                }
+                .filter { it.second in 1..maxDist }
+                .sortedWith(
+                    compareBy<Pair<String, Int>> { it.second }
+                        .thenByDescending { it.first.first().equals(lower.first(), ignoreCase = true) }
+                )
+                .firstOrNull()
+                ?.first
+
+            if (bestCorrection != null) {
+                val cased = applyCaseTemplate(bestCorrection, trimmed)
+                results.removeAll { it.word.equals(cased, ignoreCase = true) }
+                results.add(0, WordSuggestion(cased, isAutocorrect = true))
             }
         }
-
-        if (languageMode == InputLanguageMode.DEVANAGARI_UNICODE || languageMode == InputLanguageMode.TRADITIONAL_NEPALI) {
-            commonNepaliWords
-                .filter { it.startsWith(trimmed) }
-                .take(5)
-                .forEach { add(it) }
-        }
-
-        multilingualSeedWords(languageMode)
-            .filter { it.startsWith(trimmed, ignoreCase = true) }
-            .take(5)
-            .forEach { add(it) }
 
         return results.take(5)
     }
 
-    private fun multilingualSeedWords(languageMode: InputLanguageMode): List<String> = when (languageMode) {
-        InputLanguageMode.HINDI -> listOf("नमस्ते", "धन्यवाद", "कृपया", "कैसे", "अच्छा", "भारत", "हिंदी", "सुप्रभात", "शुभ", "मित्र")
-        InputLanguageMode.SPANISH -> listOf("hola", "gracias", "por favor", "buenos", "días", "cómo", "estás", "bien", "amigo", "español")
-        InputLanguageMode.FRENCH -> listOf("bonjour", "merci", "s'il vous plaît", "comment", "très", "bien", "ami", "français", "salut", "demain")
-        InputLanguageMode.GERMAN -> listOf("hallo", "danke", "bitte", "guten", "morgen", "wie", "geht", "gut", "freund", "deutsch")
-        InputLanguageMode.ARABIC -> listOf("مرحبا", "شكرا", "من فضلك", "كيف", "بخير", "صباح", "الخير", "صديقي", "نعم", "العربية")
-        else -> emptyList()
+    suspend fun resolveGlideCandidates(
+        visitedKeys: List<String>,
+        languageMode: InputLanguageMode,
+        mixedNepaliEnglish: Boolean
+    ): List<WordSuggestion> {
+        if (visitedKeys.size < 2) return emptyList()
+        val rawPath = visitedKeys.joinToString("")
+        val personalWords = runCatching {
+            personalDao.searchByPrefix(visitedKeys.first()).map { it.word }
+        }.getOrDefault(emptyList())
+
+        val vocab = if (languageMode == InputLanguageMode.ROMANIZED_NEPALI) {
+            MultilingualLexicon.englishWords
+        } else {
+            MultilingualLexicon.vocabularyFor(languageMode)
+        }
+
+        val matches = GlideTypingEngine.matchCandidates(
+            visitedKeys = visitedKeys,
+            vocabulary = vocab,
+            personalWords = personalWords,
+            maxResults = 4
+        )
+
+        if (languageMode == InputLanguageMode.ROMANIZED_NEPALI) {
+            val translit = RomanNepaliTransliterator.transliterateCandidates(rawPath, mixedNepaliEnglish)
+                .take(2)
+                .map { WordSuggestion(it.text, isAutocorrect = it.isNepali && it.confidence >= 0.85f) }
+            val englishMatches = if (mixedNepaliEnglish) {
+                matches.map { WordSuggestion(it, isAutocorrect = false) }
+            } else {
+                emptyList()
+            }
+            return (translit + englishMatches).distinctBy { it.word }.take(4)
+        }
+
+        return matches.mapIndexed { index, word ->
+            WordSuggestion(word = word, isAutocorrect = index == 0)
+        }
     }
 
     private fun getNextWordPredictions(
@@ -266,21 +275,57 @@ class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
     ): List<WordSuggestion> {
         val prev = previousWord?.trim().orEmpty()
         if (prev.isEmpty()) {
-            return when (languageMode) {
-                InputLanguageMode.ENGLISH -> listOf("Hello", "I", "Thanks").map { WordSuggestion(it) }
-                InputLanguageMode.HINDI -> listOf("नमस्ते", "आप", "धन्यवाद").map { WordSuggestion(it) }
-                InputLanguageMode.SPANISH -> listOf("Hola", "Gracias", "Buenos").map { WordSuggestion(it) }
-                InputLanguageMode.FRENCH -> listOf("Bonjour", "Merci", "Salut").map { WordSuggestion(it) }
-                InputLanguageMode.GERMAN -> listOf("Hallo", "Danke", "Guten").map { WordSuggestion(it) }
-                InputLanguageMode.ARABIC -> listOf("مرحبا", "شكرا", "كيف").map { WordSuggestion(it) }
-                else -> listOf("नमस्ते", "तपाईंलाई", "मेरो").map { WordSuggestion(it) }
+            return MultilingualLexicon.startersFor(languageMode).map { WordSuggestion(it) }
+        }
+
+        val results = mutableListOf<String>()
+        val seen = HashSet<String>()
+
+        fun add(word: String) {
+            if (word.isNotBlank() && seen.add(word.lowercase(Locale.US))) {
+                results.add(word)
             }
         }
-        val nepaliHits = nepaliNextWordBigrams[prev]
-        if (nepaliHits != null) return nepaliHits.take(4).map { WordSuggestion(it) }
-        val enHits = englishNextWordBigrams[prev.lowercase(Locale.US)]
-        if (enHits != null) return enHits.take(4).map { WordSuggestion(it) }
-        return emptyList()
+
+        // Personal session bigrams take top priority
+        val key = "${languageMode.code}:${prev.lowercase(Locale.US)}"
+        sessionBigrams[key]
+            ?.entries
+            ?.sortedByDescending { it.value }
+            ?.take(2)
+            ?.forEach { add(it.key) }
+
+        val langBigrams = MultilingualLexicon.nextWordBigrams[languageMode]
+            ?: if (languageMode == InputLanguageMode.TRADITIONAL_NEPALI || languageMode == InputLanguageMode.ROMANIZED_NEPALI) {
+                MultilingualLexicon.nextWordBigrams[InputLanguageMode.DEVANAGARI_UNICODE]
+            } else null
+
+        langBigrams?.get(prev)?.forEach { add(it) }
+        langBigrams?.get(prev.lowercase(Locale.US))?.forEach { add(it) }
+
+        // Cross-check Nepali & English bigrams for Romanized mixed mode
+        if (languageMode == InputLanguageMode.ROMANIZED_NEPALI) {
+            MultilingualLexicon.nextWordBigrams[InputLanguageMode.ENGLISH]
+                ?.get(prev.lowercase(Locale.US))
+                ?.forEach { add(it) }
+        }
+
+        return results.take(4).map { WordSuggestion(it) }
+    }
+
+    fun learnBigram(
+        previousWord: String?,
+        currentWord: String,
+        language: InputLanguageMode,
+        isSensitiveField: Boolean
+    ) {
+        if (isSensitiveField) return
+        val prev = previousWord?.trim().orEmpty()
+        val curr = currentWord.trim()
+        if (prev.isEmpty() || curr.length < 2 || curr.length > 32) return
+        val key = "${language.code}:${prev.lowercase(Locale.US)}"
+        val followers = sessionBigrams.getOrPut(key) { LinkedHashMap() }
+        followers[curr] = (followers[curr] ?: 0) + 1
     }
 
     suspend fun learnWord(word: String, language: InputLanguageMode, isSensitiveField: Boolean) {
@@ -314,29 +359,14 @@ class NepaliDictionaryEngine(private val personalDao: PersonalDictionaryDao) {
         }
     }
 
-    private fun editDistance1(a: String, b: String): Boolean {
-        if (kotlin.math.abs(a.length - b.length) > 1) return false
-        var i = 0
-        var j = 0
-        var diffs = 0
-        while (i < a.length && j < b.length) {
-            if (a[i] == b[j]) {
-                i++
-                j++
-            } else {
-                diffs++
-                if (diffs > 1) return false
-                when {
-                    a.length > b.length -> i++
-                    b.length > a.length -> j++
-                    else -> {
-                        i++
-                        j++
-                    }
-                }
-            }
+    private fun applyCaseTemplate(candidate: String, typed: String): String {
+        if (typed.isEmpty()) return candidate
+        if (typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() }) {
+            return candidate.uppercase(Locale.US)
         }
-        if (i < a.length || j < b.length) diffs++
-        return diffs == 1
+        if (typed[0].isUpperCase() && candidate[0].isLowerCase()) {
+            return candidate.replaceFirstChar { it.titlecase(Locale.US) }
+        }
+        return candidate
     }
 }

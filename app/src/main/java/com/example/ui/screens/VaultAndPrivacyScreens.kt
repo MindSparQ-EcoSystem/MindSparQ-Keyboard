@@ -114,7 +114,7 @@ fun VaultPrivacyHubScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
@@ -122,7 +122,7 @@ fun VaultPrivacyHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 680.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(strings.vaultHubTitle, style = MaterialTheme.typography.headlineMedium)
                 Text(

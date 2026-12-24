@@ -540,8 +540,8 @@ fun HomeDashboardScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
@@ -711,7 +711,7 @@ fun HomeDashboardScreen(
                             .widthIn(max = 680.dp),
                         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Column(modifier = Modifier.weight(1f)) {
@@ -754,7 +754,7 @@ fun HomeDashboardScreen(
                             .widthIn(max = 680.dp),
                         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                                 Text(
@@ -798,7 +798,7 @@ fun HomeDashboardScreen(
                         .widthIn(max = 680.dp),
                     shape = RoundedCornerShape(18.dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -861,7 +861,7 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Clean Single-Language Workspace Modules Grid
+            // Clean Minimal Quick Actions Grid (no duplicate module clutter)
             item {
                 Column(
                     modifier = Modifier
@@ -872,81 +872,25 @@ fun HomeDashboardScreen(
                     Text(strings.allModules, style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickModuleTile(
-                            Icons.Default.Settings,
-                            strings.modApiKeysTitle,
-                            if (hasAnyKey) strings.modApiKeysSubReady else strings.modApiKeysSubMissing,
-                            Modifier.weight(1f).testTag("home_tile_api_keys")
-                        ) { onNavigate(AppRoutes.AI_PROVIDERS) }
-                        QuickModuleTile(
-                            Icons.Default.Palette,
-                            strings.modThemesTitle,
-                            config.backgroundPreset.label,
-                            Modifier.weight(1f).testTag("home_tile_wallpapers")
-                        ) { onNavigate(AppRoutes.THEME_MANAGER) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        QuickModuleTile(
                             Icons.Default.Tune,
                             strings.modSizeTitle,
                             "${config.keyboardHeightDp.toInt()}dp",
                             Modifier.weight(1f).testTag("home_tile_customize")
                         ) { onNavigate(AppRoutes.CUSTOMIZATION_STUDIO) }
                         QuickModuleTile(
-                            Icons.Default.FontDownload,
-                            strings.modFontsTitle,
-                            config.fontChoice.displayName,
-                            Modifier.weight(1f).testTag("home_tile_fonts")
-                        ) { onNavigate(AppRoutes.FONT_MANAGER) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        QuickModuleTile(
-                            Icons.Default.AutoAwesome,
-                            strings.modAiTitle,
-                            strings.modAiSub,
-                            Modifier.weight(1f)
-                        ) { onNavigate(AppRoutes.AI_ASSISTANT) }
-                        QuickModuleTile(
-                            Icons.Default.Mic,
-                            strings.modVoiceTitle,
-                            VoiceInputController.displayLabelForTag(config.voiceLanguageTag),
-                            Modifier.weight(1f)
-                        ) { onNavigate(AppRoutes.VOICE_SETTINGS) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        QuickModuleTile(
                             Icons.Default.Language,
                             strings.modLangTitle,
                             config.activeLanguage.label,
-                            Modifier.weight(1f)
+                            Modifier.weight(1f).testTag("home_tile_language")
                         ) { onNavigate(AppRoutes.LANGUAGE_NEPALI) }
-                        QuickModuleTile(
-                            Icons.Default.Book,
-                            strings.modDictTitle,
-                            strings.modDictSub,
-                            Modifier.weight(1f)
-                        ) { onNavigate(AppRoutes.DICTIONARY) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickModuleTile(
-                            Icons.Default.ContentPaste,
-                            strings.modClipTitle,
-                            strings.modClipSub,
-                            Modifier.weight(1f)
-                        ) { onNavigate(AppRoutes.CLIPBOARD_MANAGER) }
-                        QuickModuleTile(
-                            Icons.Default.EmojiEmotions,
-                            strings.modAccessTitle,
-                            strings.modAccessSub,
-                            Modifier.weight(1f)
-                        ) { onNavigate(AppRoutes.ACCESSIBILITY_EMOJI) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        QuickModuleTile(
-                            Icons.Default.SystemUpdate,
-                            strings.modDevUpdateTitle,
-                            strings.modDevUpdateSub,
-                            Modifier.weight(1f).testTag("home_tile_developer_updates")
-                        ) { onNavigate(AppRoutes.BACKUP_ABOUT) }
+                            Icons.Default.Palette,
+                            strings.modThemesTitle,
+                            config.backgroundPreset.label,
+                            Modifier.weight(1f).testTag("home_tile_wallpapers")
+                        ) { onNavigate(AppRoutes.THEME_MANAGER) }
                         QuickModuleTile(
                             Icons.Default.Security,
                             strings.modPrivacyTitle,

@@ -153,6 +153,8 @@ data class KeyboardConfigState(
     val backspaceRepeatIntervalMs: Int = 55,
     val smartContextLayoutsEnabled: Boolean = true,
     val floatingModeEnabled: Boolean = false,
+    val floatingOffsetXDp: Float = 0f,
+    val floatingOffsetYDp: Float = 0f,
     val splitTabletLayout: Boolean = false,
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     // Live geometry customization (wide, large, crisp defaults with resizable icon/panel containers)
@@ -217,7 +219,7 @@ data class KeyboardConfigState(
     val handwritingGuideMode: String = "LINED",
     val handwritingScriptMode: String = "AUTO_MIXED",
     val defaultSkinTone: String = "",
-    val toolbarActionsCsv: String = "ai,voice,handwriting,emoji,editing,clipboard,fonts,tune,translate,dict,settings",
+    val toolbarActionsCsv: String = "ai,voice,handwriting,emoji,editing,clipboard,translate",
     // Automatic 24-hour network-aware app update checker
     val autoUpdateCheckEnabled: Boolean = true,
     val lastUpdateCheckAtMs: Long = 0L,
@@ -230,18 +232,31 @@ data class KeyboardConfigState(
 ) {
     val enabledToolbarActions: List<ToolbarActionId>
         get() {
-            val parsed = toolbarActionsCsv.split(",")
-                .mapNotNull { id -> ToolbarActionId.entries.find { it.id == id } }
-                .ifEmpty { ToolbarActionId.entries }
-            var result = parsed
-            if (ToolbarActionId.HANDWRITING !in result && toolbarActionsCsv == "ai,voice,emoji,fonts,clipboard,tune,translate,dict,settings") {
-                result = listOf(ToolbarActionId.AI_ASSISTANT, ToolbarActionId.VOICE, ToolbarActionId.HANDWRITING) +
-                    result.filterNot { it == ToolbarActionId.AI_ASSISTANT || it == ToolbarActionId.VOICE }
+            val defaultEssentials = listOf(
+                ToolbarActionId.AI_ASSISTANT,
+                ToolbarActionId.VOICE,
+                ToolbarActionId.HANDWRITING,
+                ToolbarActionId.EMOJI,
+                ToolbarActionId.EDITING,
+                ToolbarActionId.CLIPBOARD,
+                ToolbarActionId.TRANSLATE
+            )
+            // Migrate old bloated default CSVs cleanly to the minimal essentials set
+            val isLegacyDefault = toolbarActionsCsv == "ai,voice,emoji,fonts,clipboard,tune,translate,dict,settings" ||
+                toolbarActionsCsv == "ai,voice,handwriting,emoji,fonts,clipboard,tune,translate,dict,settings" ||
+                toolbarActionsCsv == "ai,voice,handwriting,emoji,editing,clipboard,fonts,tune,translate,dict,settings"
+            val parsed = if (isLegacyDefault) {
+                defaultEssentials
+            } else {
+                toolbarActionsCsv.split(",")
+                    .mapNotNull { id -> ToolbarActionId.entries.find { it.id == id } }
+                    .ifEmpty { defaultEssentials }
             }
-            if (ToolbarActionId.EDITING !in result && toolbarActionsCsv == "ai,voice,handwriting,emoji,fonts,clipboard,tune,translate,dict,settings") {
-                result = result + ToolbarActionId.EDITING
-            }
-            return result
+            // Remove duplicate/pinned actions (SETTINGS is always pinned; WRITING_TOOLS duplicates AI_ASSISTANT)
+            return parsed
+                .filterNot { it == ToolbarActionId.SETTINGS || it == ToolbarActionId.WRITING_TOOLS }
+                .distinct()
+                .ifEmpty { defaultEssentials }
         }
 }
 
@@ -265,6 +280,8 @@ class KeyboardPreferencesRepository(private val context: Context) {
         val BACKSPACE_REPEAT_MS = intPreferencesKey("backspace_repeat_ms")
         val SMART_CONTEXT_LAYOUTS = booleanPreferencesKey("smart_context_layouts")
         val FLOATING_MODE = booleanPreferencesKey("floating_mode")
+        val FLOATING_OFFSET_X_DP = floatPreferencesKey("floating_offset_x_dp")
+        val FLOATING_OFFSET_Y_DP = floatPreferencesKey("floating_offset_y_dp")
         val SPLIT_TABLET = booleanPreferencesKey("split_tablet")
         val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
         val KB_HEIGHT_DP = floatPreferencesKey("kb_height_dp")
@@ -356,6 +373,8 @@ class KeyboardPreferencesRepository(private val context: Context) {
         backspaceRepeatIntervalMs = (prefs[Keys.BACKSPACE_REPEAT_MS] ?: 55).coerceIn(30, 110),
         smartContextLayoutsEnabled = prefs[Keys.SMART_CONTEXT_LAYOUTS] ?: true,
         floatingModeEnabled = prefs[Keys.FLOATING_MODE] ?: false,
+        floatingOffsetXDp = (prefs[Keys.FLOATING_OFFSET_X_DP] ?: 0f).coerceIn(-120f, 120f),
+        floatingOffsetYDp = (prefs[Keys.FLOATING_OFFSET_Y_DP] ?: 0f).coerceIn(-220f, 0f),
         splitTabletLayout = prefs[Keys.SPLIT_TABLET] ?: false,
         oneHandedMode = OneHandedMode.entries.find { it.code == prefs[Keys.ONE_HANDED_MODE] }
             ?: OneHandedMode.OFF,
@@ -461,6 +480,8 @@ class KeyboardPreferencesRepository(private val context: Context) {
             prefs[Keys.BACKSPACE_REPEAT_MS] = next.backspaceRepeatIntervalMs.coerceIn(30, 110)
             prefs[Keys.SMART_CONTEXT_LAYOUTS] = next.smartContextLayoutsEnabled
             prefs[Keys.FLOATING_MODE] = next.floatingModeEnabled
+            prefs[Keys.FLOATING_OFFSET_X_DP] = next.floatingOffsetXDp.coerceIn(-120f, 120f)
+            prefs[Keys.FLOATING_OFFSET_Y_DP] = next.floatingOffsetYDp.coerceIn(-220f, 0f)
             prefs[Keys.SPLIT_TABLET] = next.splitTabletLayout
             prefs[Keys.ONE_HANDED_MODE] = next.oneHandedMode.code
             prefs[Keys.KB_HEIGHT_DP] = next.keyboardHeightDp.coerceIn(190f, 460f)

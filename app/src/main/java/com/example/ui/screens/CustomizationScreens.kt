@@ -111,11 +111,11 @@ fun CustomizationHubScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
-            Column(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(strings.customizeHubTitle, style = MaterialTheme.typography.headlineMedium)
                 Text(
                     strings.customizeHubSubtitle,
@@ -196,13 +196,13 @@ fun CustomizationStudioScreen(
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 item {
                     ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Popup, Vibration, Sound & Feel", style = MaterialTheme.typography.titleMedium)
                             SwitchRow("iOS-Style Keypress Popup", config.keyPreviewPopupEnabled) { v ->
                                 viewModel.updateConfig { it.copy(keyPreviewPopupEnabled = v) }
@@ -331,7 +331,40 @@ fun CustomizationStudioScreen(
                                 viewModel.updateConfig { it.copy(splitTabletLayout = v) }
                             }
                             SwitchRow(strings.floatingMode, config.floatingModeEnabled) { v ->
-                                viewModel.updateConfig { it.copy(floatingModeEnabled = v) }
+                                viewModel.updateConfig {
+                                    it.copy(
+                                        floatingModeEnabled = v,
+                                        floatingOffsetXDp = if (!v) 0f else it.floatingOffsetXDp,
+                                        floatingOffsetYDp = if (!v) 0f else it.floatingOffsetYDp
+                                    )
+                                }
+                            }
+                            if (config.floatingModeEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = strings.dragToMoveHint,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.updateConfig {
+                                                it.copy(
+                                                    floatingModeEnabled = false,
+                                                    floatingOffsetXDp = 0f,
+                                                    floatingOffsetYDp = 0f
+                                                )
+                                            }
+                                        }
+                                    ) {
+                                        Text(strings.dockKeyboard)
+                                    }
+                                }
                             }
                             SwitchRow("Smart Field Layouts (Email/Phone/URL/OTP)", config.smartContextLayoutsEnabled) { v ->
                                 viewModel.updateConfig { it.copy(smartContextLayoutsEnabled = v) }
@@ -356,27 +389,29 @@ fun CustomizationStudioScreen(
 
                 item {
                     ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Customizable Smart Toolbar Icons", style = MaterialTheme.typography.titleMedium)
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Toolbar Shortcuts", style = MaterialTheme.typography.titleMedium)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val currentIds = config.enabledToolbarActions.toSet()
-                                ToolbarActionId.entries.forEach { action ->
-                                    val selected = action in currentIds
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = {
-                                            val next = if (selected && currentIds.size > 2) {
-                                                currentIds - action
-                                            } else {
-                                                currentIds + action
-                                            }
-                                            viewModel.updateConfig {
-                                                it.copy(toolbarActionsCsv = next.joinToString(",") { a -> a.id })
-                                            }
-                                        },
-                                        label = { Text(action.label) }
-                                    )
-                                }
+                                ToolbarActionId.entries
+                                    .filterNot { it == ToolbarActionId.SETTINGS || it == ToolbarActionId.WRITING_TOOLS }
+                                    .forEach { action ->
+                                        val selected = action in currentIds
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                val next = if (selected && currentIds.size > 2) {
+                                                    currentIds - action
+                                                } else {
+                                                    currentIds + action
+                                                }
+                                                viewModel.updateConfig {
+                                                    it.copy(toolbarActionsCsv = next.joinToString(",") { a -> a.id })
+                                                }
+                                            },
+                                            label = { Text(strings.toolbarLabels[action] ?: action.label) }
+                                        )
+                                    }
                             }
                         }
                     }
@@ -451,13 +486,13 @@ fun ThemeManagerScreen(
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 item {
                     ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Trending Keyboard Wallpapers & Photo", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Set a trending backdrop or pick any photo from your gallery as your keyboard background.",
@@ -787,13 +822,13 @@ fun FontManagerScreen(
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 item {
                     ElevatedCard(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Typography & Size (${config.fontChoice.displayName})", style = MaterialTheme.typography.titleMedium)
                             val ff = fontFamilyForChoice(config.fontChoice)
                             Text(

@@ -7,6 +7,8 @@ import com.example.core.data.InputLanguageMode
 import com.example.core.data.PersonalDictionaryDao
 import com.example.core.data.PersonalWordEntity
 import com.example.core.data.resolveAppStrings
+import com.example.engine.nepali.GlideTypingEngine
+import com.example.engine.nepali.MultilingualLexicon
 import com.example.engine.nepali.NepaliDictionaryEngine
 import com.example.ime.BackspaceGestureAction
 import com.example.ime.GestureRecognitionEngine
@@ -352,4 +354,176 @@ class KeyboardAuditUnitTest {
         val ar = engine.getSuggestions("مر", null, InputLanguageMode.ARABIC, mixedNepaliEnglish = false)
         assertTrue(ar.any { it.word == "مرحبا" })
     }
+
+    @Test
+    fun glideTypingEngineMatchesWordsAndComputesTranspositionDistance() {
+        assertEquals(1, GlideTypingEngine.damerauLevenshtein("teh", "the"))
+        assertEquals(1, GlideTypingEngine.damerauLevenshtein("form", "from"))
+        assertEquals(0, GlideTypingEngine.damerauLevenshtein("hello", "hello"))
+
+        val vocab = MultilingualLexicon.englishWords
+        val helloMatches = GlideTypingEngine.matchCandidates(
+            visitedKeys = listOf("h", "e", "l", "o"),
+            vocabulary = vocab,
+            maxResults = 4
+        )
+        assertTrue("Expected 'hello' in $helloMatches", helloMatches.contains("hello"))
+
+        val thankMatches = GlideTypingEngine.matchCandidates(
+            visitedKeys = listOf("t", "h", "a", "n", "k"),
+            vocabulary = vocab,
+            maxResults = 4
+        )
+        assertTrue("Expected 'thank' in $thankMatches", thankMatches.contains("thank"))
+
+        // Personal word gets boosted to the top when matching the swipe path
+        val boosted = GlideTypingEngine.matchCandidates(
+            visitedKeys = listOf("k", "a", "t", "h", "m", "a", "n", "d", "u"),
+            vocabulary = vocab,
+            personalWords = listOf("Kathmandu"),
+            maxResults = 4
+        )
+        assertEquals("Kathmandu", boosted.firstOrNull())
+    }
+
+    @Test
+    fun dictionaryEngineHandlesTranspositionAutocorrectCasePreservationAndLearnedBigrams() = runBlocking {
+        val engine = NepaliDictionaryEngine(FakePersonalDictionaryDao())
+
+        // Transposition autocorrect in English
+        val lowerFix = engine.getSuggestions("teh", null, InputLanguageMode.ENGLISH, mixedNepaliEnglish = false)
+        assertTrue("Expected autocorrect 'the' for 'teh' in $lowerFix", lowerFix.any { it.word == "the" && it.isAutocorrect })
+
+        // Case preservation on autocorrect
+        val capFix = engine.getSuggestions("Teh", null, InputLanguageMode.ENGLISH, mixedNepaliEnglish = false)
+        assertTrue("Expected autocorrect 'The' for 'Teh' in $capFix", capFix.any { it.word == "The" && it.isAutocorrect })
+
+        // Next-word bigrams across languages
+        val esNext = engine.getSuggestions("", "buenos", InputLanguageMode.SPANISH, mixedNepaliEnglish = false)
+        assertTrue("Expected Spanish next-word prediction in $esNext", esNext.any { it.word == "días" })
+
+        val frNext = engine.getSuggestions("", "merci", InputLanguageMode.FRENCH, mixedNepaliEnglish = false)
+        assertTrue("Expected French next-word prediction in $frNext", frNext.any { it.word == "beaucoup" })
+
+        val deNext = engine.getSuggestions("", "guten", InputLanguageMode.GERMAN, mixedNepaliEnglish = false)
+        assertTrue("Expected German next-word prediction in $deNext", deNext.any { it.word == "Morgen" })
+
+        val hiNext = engine.getSuggestions("", "आप", InputLanguageMode.HINDI, mixedNepaliEnglish = false)
+        assertTrue("Expected Hindi next-word prediction in $hiNext", hiNext.isNotEmpty())
+
+        // Learned session bigrams take top priority and respect sensitive-field block
+        engine.learnBigram("MindSparQ", "Keyboard", InputLanguageMode.ENGLISH, isSensitiveField = false)
+        val afterLearn = engine.getSuggestions("", "MindSparQ", InputLanguageMode.ENGLISH, mixedNepaliEnglish = false)
+        assertEquals("Keyboard", afterLearn.firstOrNull()?.word)
+
+        engine.learnBigram("secret", "pin123", InputLanguageMode.ENGLISH, isSensitiveField = true)
+        val afterSensitive = engine.getSuggestions("", "secret", InputLanguageMode.ENGLISH, mixedNepaliEnglish = false)
+        assertFalse(afterSensitive.any { it.word == "pin123" })
+
+        // Dictionary-backed glide candidates in English & Spanish
+        val enGlide = engine.resolveGlideCandidates(listOf("w", "o", "r", "l", "d"), InputLanguageMode.ENGLISH, false)
+        assertTrue("Expected 'world' in $enGlide", enGlide.any { it.word == "world" })
+    }
+
+    @Test
+    fun allNineAppLanguagesHaveCompleteLocalizedStringsWithoutEnglishFallback() {
+        val en = resolveAppStrings(AppLanguage.ENGLISH)
+        val distinctStep1Titles = mutableSetOf<String>()
+        val distinctDockLabels = mutableSetOf<String>()
+
+        for (lang in AppLanguage.entries) {
+            val s = resolveAppStrings(lang)
+            distinctStep1Titles.add(s.step1Title)
+            distinctDockLabels.add(s.dockKeyboard)
+
+            assertTrue("dockKeyboard blank for $lang", s.dockKeyboard.isNotBlank())
+            assertTrue("dragToMoveHint blank for $lang", s.dragToMoveHint.isNotBlank())
+            assertTrue("step1Tips empty for $lang", s.step1Tips.isNotEmpty())
+            assertFalse("Bilingual slash found in step1Title for $lang", s.step1Title.contains(" / "))
+            assertFalse("Bilingual slash found in customizeHubSubtitle for $lang", s.customizeHubSubtitle.contains(" / "))
+            assertFalse("Bilingual slash found in dockKeyboard for $lang", s.dockKeyboard.contains(" / "))
+
+            if (lang != AppLanguage.ENGLISH) {
+                assertFalse("step1Title leaked English for $lang", s.step1Title == en.step1Title)
+                assertFalse("customizeHubSubtitle leaked English for $lang", s.customizeHubSubtitle == en.customizeHubSubtitle)
+                assertFalse("step1Tips leaked English for $lang", s.step1Tips == en.step1Tips)
+                assertFalse("dragToMoveHint leaked English for $lang", s.dragToMoveHint == en.dragToMoveHint)
+            }
+        }
+
+        assertEquals(AppLanguage.entries.size, distinctStep1Titles.size)
+        assertTrue("Expected localized dockKeyboard strings", distinctDockLabels.size >= AppLanguage.entries.size - 1)
+    }
+
+    @Test
+    fun previewBridgeEditsAndDeletesStrictlyAtMiddleCursorWithoutJumpingToEnd() {
+        val bridge = PreviewInputBridge("")
+        bridge.setComposingText("hello")
+        bridge.commitText("hello ")
+        bridge.setComposingText("world")
+        assertEquals("hello world", bridge.textFieldValue.value.text)
+
+        val signalBefore = bridge.selectionResetSignal.value
+        // Simulate user tapping between 'e' and 'l' (index 2) while "world" was still composing
+        val tappedMiddle = bridge.textFieldValue.value.copy(
+            selection = androidx.compose.ui.text.TextRange(2)
+        )
+        bridge.updateFromExternalField(tappedMiddle)
+        assertTrue("Expected selectionResetSignal increment on external tap", bridge.selectionResetSignal.value > signalBefore)
+
+        // Pressing delete must remove 'e' at index 1->2, NOT 'd' from "world" at the end
+        bridge.deleteLastGrapheme()
+        assertEquals("hllo world", bridge.textFieldValue.value.text)
+        assertEquals(1, bridge.textFieldValue.value.selection.start)
+
+        // Typing 'a' must insert right at cursor index 1, NOT jump to the end
+        bridge.commitText("a")
+        assertEquals("hallo world", bridge.textFieldValue.value.text)
+        assertEquals(2, bridge.textFieldValue.value.selection.start)
+
+        // Forward delete removes the next character ('l') at index 2 without moving cursor
+        bridge.deleteForwardGrapheme()
+        assertEquals("halo world", bridge.textFieldValue.value.text)
+        assertEquals(2, bridge.textFieldValue.value.selection.start)
+    }
+
+    @Test
+    fun cursorWordJumpAndLineBoundariesAndForwardGraphemeWorkOnMultilingualText() {
+        assertEquals(2, TextEditingEngine.singleForwardGraphemeDeleteLength("काठमाडौँ"))
+        assertEquals(-5, TextEditingEngine.previousWordBoundaryOffset("hello world"))
+        assertEquals(5, TextEditingEngine.nextWordBoundaryOffset("world today"))
+        assertEquals(-5, TextEditingEngine.lineStartOffset("line1\nhello"))
+        assertEquals(5, TextEditingEngine.lineEndOffset("world\nline3"))
+
+        val bridge = PreviewInputBridge("first line\nsecond word third")
+        bridge.moveCursorToLineStart()
+        assertEquals("first line\n".length, bridge.textFieldValue.value.selection.start)
+
+        bridge.moveCursorByWord(1)
+        assertEquals("first line\nsecond".length, bridge.textFieldValue.value.selection.start)
+
+        bridge.moveCursorToLineEnd()
+        assertEquals(bridge.textFieldValue.value.text.length, bridge.textFieldValue.value.selection.start)
+
+        bridge.moveCursorByWord(-1)
+        assertEquals("first line\nsecond word ".length, bridge.textFieldValue.value.selection.start)
+    }
+
+    @Test
+    fun toolbarDefaultsAreMinimalAndDeduplicated() {
+        val defaultConfig = com.example.core.data.KeyboardConfigState()
+        val actions = defaultConfig.enabledToolbarActions
+        assertEquals(actions.size, actions.distinct().size)
+        assertFalse(actions.contains(com.example.core.data.ToolbarActionId.SETTINGS))
+        assertFalse(actions.contains(com.example.core.data.ToolbarActionId.WRITING_TOOLS))
+        assertTrue("Expected streamlined default toolbar (<= 7 icons), got ${actions.size}", actions.size <= 7)
+
+        // Legacy bloated CSV migrates cleanly to the minimal essentials set
+        val legacy = com.example.core.data.KeyboardConfigState(
+            toolbarActionsCsv = "ai,voice,handwriting,emoji,editing,clipboard,fonts,tune,translate,dict,settings"
+        )
+        assertEquals(actions, legacy.enabledToolbarActions)
+    }
 }
+
+
