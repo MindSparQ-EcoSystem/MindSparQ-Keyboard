@@ -2,14 +2,29 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Room entities and DAOs
--keep class com.example.core.data.** { *; }
+# Room entities, DAOs, and database models
+-keep class com.mindsparq.keyboard.core.data.** { *; }
 
-# Keep Kotlin serialization / Moshi / Parcelize / Coroutines metadata
+# Keep WorkManager worker and update payloads / generated Moshi adapters
+-keep class com.mindsparq.keyboard.core.update.AppUpdateCheckWorker { *; }
+-keep class com.mindsparq.keyboard.core.update.** { *; }
+
+# Keep Moshi annotations & generated adapters
 -keepattributes *Annotation*
 -keepclassmembers class * {
     @com.squareup.moshi.Json <fields>;
 }
+-keep @com.squareup.moshi.JsonClass class * { *; }
+-keep class * extends com.squareup.moshi.JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
+}
+-keep class **JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
+}
+
+# Google Play In-App Updates API
+-keep class com.google.android.play.core.** { *; }
+-dontwarn com.google.android.play.core.**
 
 # OkHttp & Kotlin Coroutines
 -dontwarn okhttp3.**
@@ -17,12 +32,10 @@
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 
-# Firebase AI Logic & App Check
--keep class com.google.firebase.** { *; }
-
-# Strip debug/verbose logs in R8 release builds
+# Strip verbose/debug/info logs in R8 release builds
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
     public static int d(...);
+    public static int i(...);
 }

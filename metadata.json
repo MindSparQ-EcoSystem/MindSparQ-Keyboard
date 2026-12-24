@@ -1,6 +1,0 @@
-{
-  "name": "MindSparQ",
-  "description": "Multilingual AI keyboard with Nepali Unicode, Romanized Nepali, smart clipboard, voice typing, and live customization.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

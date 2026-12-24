@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <files-path name="kb_media" path="." />
+    <files-path name="kb_media" path="kb_media/" />
     <cache-path name="gif_cache" path="gifs/" />
 </paths>
