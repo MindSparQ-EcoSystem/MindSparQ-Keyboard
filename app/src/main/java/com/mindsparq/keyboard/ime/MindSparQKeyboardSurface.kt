@@ -977,6 +977,7 @@ fun MindSparQKeyboardSurface(
                                                 val enterActionText = if (spec.type == KeyType.ENTER && effectiveContext.enterAction != ImeEnterAction.ENTER) {
                                                     strings.enterLabels[effectiveContext.enterAction.name]
                                                 } else null
+                                                val isNumericKeypadActive = layer == KeyboardLayer.ALPHA && effectiveContext.usesNumericKeypad
                                                 KeyboardKeyItem(
                                                     spec = spec,
                                                     shiftState = shiftState,
@@ -985,6 +986,7 @@ fun MindSparQKeyboardSurface(
                                                     config = config,
                                                     geometry = geometry,
                                                     enterActionLabel = enterActionText,
+                                                    isNumericKeypad = isNumericKeypadActive,
                                                     modifier = widthModifier
                                                         .onGloballyPositioned { coords ->
                                                             if (spec.type == KeyType.CHAR && spec.label.length == 1) {

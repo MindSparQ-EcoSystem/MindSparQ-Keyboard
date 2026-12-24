@@ -50,6 +50,8 @@ data class ResolvedKeyboardGeometry(
     val actionLabelFontSizeSp: Float,
     val subLabelFontSizeSp: Float,
     val actionIconSizeDp: Float,
+    val numericPadFontSizeSp: Float,
+    val numericPadSubLabelFontSizeSp: Float,
     val rowCount: Int
 )
 
@@ -148,6 +150,9 @@ object KeyboardGeometryEngine {
         val actionLabelFontSp = (alphabetFontSp * 0.58f).coerceIn(11f, 16f)
         val subLabelFontSp = geom.subLabelFontSizeSp.coerceIn(7f, 14f).coerceAtMost((keyRowHeight * 0.24f).coerceAtLeast(7f))
         val actionIconSizeDp = geom.actionIconSizeDp.coerceIn(16f, 30f).coerceAtMost((keyRowHeight * 0.56f).coerceAtLeast(16f))
+        val numericPadMaxFont = (keyRowHeight * 0.68f).coerceIn(28f, 42f)
+        val numericPadFontSp = maxOf(alphabetFontSp * 1.45f, keyRowHeight * 0.54f).coerceIn(28f, numericPadMaxFont)
+        val numericPadSubLabelFontSp = (subLabelFontSp * 1.25f).coerceIn(10f, 13.5f)
 
         return ResolvedKeyboardGeometry(
             boardWidthDp = boardWidthDp,
@@ -168,6 +173,8 @@ object KeyboardGeometryEngine {
             actionLabelFontSizeSp = actionLabelFontSp,
             subLabelFontSizeSp = subLabelFontSp,
             actionIconSizeDp = actionIconSizeDp,
+            numericPadFontSizeSp = numericPadFontSp,
+            numericPadSubLabelFontSizeSp = numericPadSubLabelFontSp,
             rowCount = safeRows
         )
     }

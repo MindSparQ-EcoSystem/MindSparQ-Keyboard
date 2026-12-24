@@ -65,6 +65,7 @@ internal fun KeyboardKeyItem(
     config: KeyboardConfigState,
     geometry: ResolvedKeyboardGeometry,
     enterActionLabel: String? = null,
+    isNumericKeypad: Boolean = false,
     modifier: Modifier = Modifier,
     onPressDown: () -> Unit,
     onTap: () -> Unit,
@@ -270,7 +271,7 @@ internal fun KeyboardKeyItem(
                             text = displayText,
                             color = palette.accent,
                             fontFamily = keyFontFamily,
-                            fontSize = (geometry.alphabetFontSizeSp + 12f).coerceIn(26f, 42f).sp,
+                            fontSize = (if (isNumericKeypad) (geometry.numericPadFontSizeSp + 8f).coerceIn(34f, 46f) else (geometry.alphabetFontSizeSp + 12f).coerceIn(26f, 42f)).sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
@@ -289,7 +290,11 @@ internal fun KeyboardKeyItem(
             }
         }
 
-        val actionIconDp = geometry.actionIconSizeDp.dp
+        val actionIconDp = if (isNumericKeypad) {
+            (geometry.actionIconSizeDp * 1.22f).coerceIn(22f, 34f).dp
+        } else {
+            geometry.actionIconSizeDp.dp
+        }
         when (spec.type) {
             KeyType.BACKSPACE -> Icon(
                 Icons.AutoMirrored.Filled.Backspace,
@@ -303,7 +308,7 @@ internal fun KeyboardKeyItem(
                         text = enterActionLabel,
                         color = textColor,
                         fontFamily = keyFontFamily,
-                        fontSize = (geometry.actionLabelFontSizeSp * 0.96f).coerceIn(10.5f, 15f).sp,
+                        fontSize = (if (isNumericKeypad) (geometry.actionLabelFontSizeSp * 1.15f).coerceIn(13f, 18f) else (geometry.actionLabelFontSizeSp * 0.96f).coerceIn(10.5f, 15f)).sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false
@@ -344,38 +349,69 @@ internal fun KeyboardKeyItem(
                 modifier = Modifier.size((geometry.actionIconSizeDp * 0.92f).coerceIn(15f, 26f).dp)
             )
             else -> {
-                val isActionText = spec.type == KeyType.SPACE || spec.type == KeyType.MODE_SYMBOLS || spec.type == KeyType.MODE_ALPHA
-                val baseFontSp = if (isActionText) geometry.actionLabelFontSizeSp else geometry.alphabetFontSizeSp
-                val fittedFontSp = when {
-                    !isActionText && displayText.length >= 2 -> (baseFontSp * 0.82f).coerceAtLeast(11.5f)
-                    isActionText && displayText.length >= 4 && maxWidth < 46.dp -> baseFontSp.coerceAtMost(11.5f)
-                    else -> baseFontSp
-                }
-
-                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp)) {
-                    if (!activeSubLabel.isNullOrBlank()) {
+                if (isNumericKeypad && spec.type == KeyType.CHAR) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
                         Text(
-                            text = activeSubLabel,
-                            fontSize = geometry.subLabelFontSizeSp.sp,
-                            color = palette.keySubText.copy(alpha = 0.82f),
-                            lineHeight = (geometry.subLabelFontSizeSp + 1f).sp,
+                            text = displayText,
+                            color = textColor,
+                            fontFamily = keyFontFamily,
+                            fontSize = geometry.numericPadFontSizeSp.sp,
+                            lineHeight = (geometry.numericPadFontSizeSp * 1.05f).sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (!activeSubLabel.isNullOrBlank()) {
+                            Text(
+                                text = activeSubLabel,
+                                fontSize = geometry.numericPadSubLabelFontSizeSp.sp,
+                                lineHeight = (geometry.numericPadSubLabelFontSizeSp + 1f).sp,
+                                letterSpacing = 1.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.keySubText.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                } else {
+                    val isActionText = spec.type == KeyType.SPACE || spec.type == KeyType.MODE_SYMBOLS || spec.type == KeyType.MODE_ALPHA
+                    val baseFontSp = if (isActionText) geometry.actionLabelFontSizeSp else geometry.alphabetFontSizeSp
+                    val fittedFontSp = when {
+                        !isActionText && displayText.length >= 2 -> (baseFontSp * 0.82f).coerceAtLeast(11.5f)
+                        isActionText && displayText.length >= 4 && maxWidth < 46.dp -> baseFontSp.coerceAtMost(11.5f)
+                        else -> baseFontSp
+                    }
+
+                    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp)) {
+                        if (!activeSubLabel.isNullOrBlank()) {
+                            Text(
+                                text = activeSubLabel,
+                                fontSize = geometry.subLabelFontSizeSp.sp,
+                                color = palette.keySubText.copy(alpha = 0.82f),
+                                lineHeight = (geometry.subLabelFontSizeSp + 1f).sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 1.5.dp, end = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = displayText,
+                            color = textColor,
+                            fontFamily = keyFontFamily,
+                            fontSize = fittedFontSp.sp,
+                            fontWeight = if (config.boldKeyLabels) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 1.5.dp, end = 2.dp)
+                            modifier = Modifier.align(Alignment.Center)
                         )
                     }
-                    Text(
-                        text = displayText,
-                        color = textColor,
-                        fontFamily = keyFontFamily,
-                        fontSize = fittedFontSp.sp,
-                        fontWeight = if (config.boldKeyLabels) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
                 }
             }
         }

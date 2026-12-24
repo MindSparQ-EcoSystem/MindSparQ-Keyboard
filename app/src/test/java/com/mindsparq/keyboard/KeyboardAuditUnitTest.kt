@@ -524,6 +524,21 @@ class KeyboardAuditUnitTest {
         )
         assertEquals(actions, legacy.enabledToolbarActions)
     }
+
+    @Test
+    fun keyboardGeometryEngineScalesNumericDialpadDigitsLargerThanAlphabets() {
+        val geometry = KeyboardGeometryEngine.resolve(
+            config = com.mindsparq.keyboard.core.data.KeyboardConfigState(),
+            rowCount = 4,
+            availableWindowWidthDp = 400f
+        )
+        assertTrue(
+            "Expected numeric pad font (${geometry.numericPadFontSizeSp}) > alphabet font (${geometry.alphabetFontSizeSp})",
+            geometry.numericPadFontSizeSp > geometry.alphabetFontSizeSp
+        )
+        assertTrue(geometry.numericPadFontSizeSp in 28f..42f)
+        assertTrue(geometry.numericPadSubLabelFontSizeSp >= 10f)
+    }
 }
 
 
